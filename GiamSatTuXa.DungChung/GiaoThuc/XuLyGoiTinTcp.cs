@@ -1,66 +1,108 @@
-﻿//using System;
-//using System.Collections.Generic;
-//using System.Linq;
-//using System.Text;
-//using System.Threading.Tasks;
-
-//namespace GiamSatTuXa.DungChung.GiaoThuc
-//{
-//    internal class XuLyGoiTinTcp
-//    {
-//    }
-//}
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 
-namespace GiamSatTuXa.DungChung.GiaoThuc
+namespace GiamSatTuXa.DungChung.GiaoThuc;
+
+/// <summary>
+/// Khung truyền TCP dùng chung: [4 byte độ dài big-endian][payload].
+/// Cổng dữ liệu dùng payload JSON, cổng màn hình dùng payload JPEG.
+/// </summary>
+public static class XuLyGoiTinTcp
 {
-    public static class XuLyGoiTinTcp
+    public const int KichThuocToiDaJson = 16 * 1024 * 1024;
+    public const int KichThuocToiDaAnh = 8 * 1024 * 1024;
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        // Gửi đối tượng bất kỳ qua luồng mạng (dùng được cho cả NetworkStream và SslStream)
-        public static async Task GuiJsonAsync<T>(Stream luongDuLieu, T duLieu, CancellationToken huyBo = default)
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = null
+    };
+
+    public static async Task GuiJsonAsync<T>(
+        Stream luongDuLieu,
+        T duLieu,
+        CancellationToken huyBo = default)
+    {
+        string chuoiJson = JsonSerializer.Serialize(duLieu, JsonOptions);
+        byte[] mangDuLieu = Encoding.UTF8.GetBytes(chuoiJson);
+        await GuiKhungNhiPhanAsync(luongDuLieu, mangDuLieu, huyBo).ConfigureAwait(false);
+    }
+
+    public static async Task<T?> NhanJsonAsync<T>(
+        Stream luongDuLieu,
+        CancellationToken huyBo = default)
+    {
+        byte[]? mangDuLieu = await NhanKhungNhiPhanAsync(luongDuLieu, KichThuocToiDaJson, huyBo)
+            .ConfigureAwait(false);
+
+        if (mangDuLieu is null)
         {
-            string chuoiJson = JsonSerializer.Serialize(duLieu);
-            byte[] mangDuLieu = Encoding.UTF8.GetBytes(chuoiJson);
-
-            byte[] doDaiDauGoi = new byte[4];
-            BinaryPrimitives.WriteInt32BigEndian(doDaiDauGoi, mangDuLieu.Length);
-
-            await luongDuLieu.WriteAsync(doDaiDauGoi, huyBo);
-            await luongDuLieu.WriteAsync(mangDuLieu, huyBo);
-            await luongDuLieu.FlushAsync(huyBo);
+            return default;
         }
 
-        // Nhận đối tượng từ luồng mạng, đảm bảo đọc đủ số byte của gói tin
-        public static async Task<T?> NhanJsonAsync<T>(Stream luongDuLieu, CancellationToken huyBo = default)
+        string chuoiJson = Encoding.UTF8.GetString(mangDuLieu);
+        return JsonSerializer.Deserialize<T>(chuoiJson, JsonOptions);
+    }
+
+    public static async Task GuiKhungNhiPhanAsync(
+        Stream luongDuLieu,
+        ReadOnlyMemory<byte> duLieu,
+        CancellationToken huyBo = default)
+    {
+        byte[] doDaiDauGoi = new byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(doDaiDauGoi, duLieu.Length);
+        await luongDuLieu.WriteAsync(doDaiDauGoi, huyBo).ConfigureAwait(false);
+        await luongDuLieu.WriteAsync(duLieu, huyBo).ConfigureAwait(false);
+        await luongDuLieu.FlushAsync(huyBo).ConfigureAwait(false);
+    }
+
+    public static async Task<byte[]?> NhanKhungNhiPhanAsync(
+        Stream luongDuLieu,
+        int kichThuocToiDa,
+        CancellationToken huyBo = default)
+    {
+        byte[] doDaiDauGoi = new byte[4];
+        if (!await DocDuSoByteAsync(luongDuLieu, doDaiDauGoi, huyBo).ConfigureAwait(false))
         {
-            byte[] doDaiDauGoi = new byte[4];
-            if (!await DocDuSoByteAsync(luongDuLieu, doDaiDauGoi, huyBo))
-                return default; // Đầu kết nối bên kia đã đóng
-
-            int kichThuocGoi = BinaryPrimitives.ReadInt32BigEndian(doDaiDauGoi);
-            if (kichThuocGoi <= 0 || kichThuocGoi > 10 * 1024 * 1024) // Giới hạn tối đa 10MB
-                throw new InvalidDataException($"Kích thước gói tin không hợp lệ: {kichThuocGoi}");
-
-            byte[] mangDuLieu = new byte[kichThuocGoi];
-            if (!await DocDuSoByteAsync(luongDuLieu, mangDuLieu, huyBo))
-                return default;
-
-            string chuoiJson = Encoding.UTF8.GetString(mangDuLieu);
-            return JsonSerializer.Deserialize<T>(chuoiJson);
+            return null;
         }
 
-        private static async Task<bool> DocDuSoByteAsync(Stream luongDuLieu, byte[] boDem, CancellationToken huyBo)
+        int kichThuocGoi = BinaryPrimitives.ReadInt32BigEndian(doDaiDauGoi);
+        if (kichThuocGoi <= 0 || kichThuocGoi > kichThuocToiDa)
         {
-            int tongDaDoc = 0;
-            while (tongDaDoc < boDem.Length)
+            throw new InvalidDataException($"Kích thước gói tin không hợp lệ: {kichThuocGoi} byte.");
+        }
+
+        byte[] mangDuLieu = new byte[kichThuocGoi];
+        if (!await DocDuSoByteAsync(luongDuLieu, mangDuLieu, huyBo).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return mangDuLieu;
+    }
+
+    private static async Task<bool> DocDuSoByteAsync(
+        Stream luongDuLieu,
+        byte[] boDem,
+        CancellationToken huyBo)
+    {
+        int tongDaDoc = 0;
+        while (tongDaDoc < boDem.Length)
+        {
+            int soByteDocDuoc = await luongDuLieu
+                .ReadAsync(boDem.AsMemory(tongDaDoc, boDem.Length - tongDaDoc), huyBo)
+                .ConfigureAwait(false);
+
+            if (soByteDocDuoc == 0)
             {
-                int soByteDocDuoc = await luongDuLieu.ReadAsync(boDem.AsMemory(tongDaDoc, boDem.Length - tongDaDoc), huyBo);
-                if (soByteDocDuoc == 0) return false; // Kết nối đã đóng
-                tongDaDoc += soByteDocDuoc;
+                return false;
             }
-            return true;
+
+            tongDaDoc += soByteDocDuoc;
         }
+
+        return true;
     }
 }

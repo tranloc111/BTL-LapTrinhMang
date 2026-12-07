@@ -1,0 +1,6 @@
+<Project>
+  <!-- Môi trường build không có mạng: tắt kiểm tra lỗ hổng NuGet để tránh cảnh báo NU1900. -->
+  <PropertyGroup>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+</Project>

@@ -2,5 +2,10 @@
   <Project Path="GiamSatTuXa.DungChung/GiamSatTuXa.DungChung.csproj" />
   <Project Path="GiamSatTuXa.MayChu/GiamSatTuXa.MayChu.csproj" />
   <Project Path="GiamSatTuXa.MayKhach/GiamSatTuXa.MayKhach.csproj" />
+  <!-- Simulator chỉ dùng để test Server độc lập: chỉ build ở Debug, không vào bản Release. -->
+  <Project Path="GiamSatTuXa.MayKhach.Simulator/GiamSatTuXa.MayKhach.Simulator.csproj">
+    <Build Solution="Release|Any CPU" Project="False" />
+  </Project>
   <Project Path="GiamSatTuXa.QuanTri/GiamSatTuXa.QuanTri.csproj" />
+  <Project Path="GiamSatTuXa.Tests/GiamSatTuXa.Tests.csproj" />
 </Solution>
