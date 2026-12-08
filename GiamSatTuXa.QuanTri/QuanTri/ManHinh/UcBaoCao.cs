@@ -177,9 +177,9 @@ public partial class UcBaoCao : UcTrangCoBan
     private void TaiLai()
     {
         (string? tenMay, string? tenNhom, DateTime tu, DateTime den) = LayLoc();
-        ThietBiChiTiet? thietBi = KhoDichVu.GiamSat.LayChiTietThietBi().FirstOrDefault(t => t.TenHienThi == tenMay);
-        NhomThietBi? nhom = KhoDichVu.GiamSat.LayNhomThietBi().FirstOrDefault(n => n.Ten == tenNhom);
-        _mau = KhoDichVu.GiamSat.LayMauTaiNguyen(thietBi?.Ma, nhom?.Ma, tu, den);
+        ThietBiChiTiet? thietBi = KhoDichVu.GiamSat.LayChiTietThietBi()?.FirstOrDefault(t => t.TenHienThi == tenMay);
+        NhomThietBi? nhom = KhoDichVu.GiamSat.LayNhomThietBi()?.FirstOrDefault(n => n.Ten == tenNhom);
+        _mau = KhoDichVu.GiamSat.LayMauTaiNguyen(thietBi?.Ma, nhom?.Ma, tu, den) ?? Array.Empty<MauTaiNguyen>();
 
         CapNhatThongKe();
         CapNhatBieuDo(tu, den);
@@ -237,7 +237,7 @@ public partial class UcBaoCao : UcTrangCoBan
         }
         _bieuDoTaiNguyen.DatDuLieu(diem);
 
-        IReadOnlyList<DiemOnlineOffline> online = KhoDichVu.GiamSat.LayLichSuOnlineOfflineTheoKhoang(tu, den);
+        IReadOnlyList<DiemOnlineOffline> online = KhoDichVu.GiamSat.LayLichSuOnlineOfflineTheoKhoang(tu, den) ?? Array.Empty<DiemOnlineOffline>();
         _bieuDoOnline.DatDuLieu(
             online.Select(d => (double)d.Offline).ToList(),
             online.Select(d => d.ThoiGian).ToList(),
@@ -246,7 +246,7 @@ public partial class UcBaoCao : UcTrangCoBan
             UiTheme.Do);
 
         bool theoNgay = (den - tu).TotalHours > 24;
-        var canhBao = KhoDichVu.GiamSat.LayTatCaCanhBao()
+        var canhBao = (KhoDichVu.GiamSat.LayTatCaCanhBao() ?? Array.Empty<CanhBao>())
             .Where(c => c.ThoiGian >= tu && c.ThoiGian <= den)
             .GroupBy(c => theoNgay ? c.ThoiGian.Date : c.ThoiGian.AddMinutes(-c.ThoiGian.Minute))
             .OrderBy(g => g.Key)
@@ -262,12 +262,11 @@ public partial class UcBaoCao : UcTrangCoBan
 
     private void CapNhatBang(DateTime tu, DateTime den)
     {
-        IReadOnlyList<ThietBiChiTiet> chiTiet = KhoDichVu.GiamSat.LayChiTietThietBi();
-        IReadOnlyList<CanhBao> canhBao = KhoDichVu.GiamSat.LayTatCaCanhBao()
-            .Where(c => c.ThoiGian >= tu && c.ThoiGian <= den)
-            .ToList();
-        IReadOnlyList<PhienHoatDongNguoiDung> phien = KhoDichVu.GiamSat.LayPhienHoatDongNguoiDung();
-        IReadOnlyList<PhienNhapLieu> nhapLieu = KhoDichVu.GiamSat.LayPhienNhapLieu(null, null, tu, den);
+        IReadOnlyList<ThietBiChiTiet> chiTiet = KhoDichVu.GiamSat.LayChiTietThietBi() ?? Array.Empty<ThietBiChiTiet>();
+        IReadOnlyList<CanhBao> canhBao = KhoDichVu.GiamSat.LayTatCaCanhBao() ?? Array.Empty<CanhBao>();
+        IReadOnlyList<PhienHoatDongNguoiDung> phien = KhoDichVu.GiamSat.LayPhienHoatDongNguoiDung() ?? Array.Empty<PhienHoatDongNguoiDung>();
+        IReadOnlyList<PhienNhapLieu> nhapLieu = KhoDichVu.GiamSat.LayPhienNhapLieu(null, null, tu, den) ?? Array.Empty<PhienNhapLieu>();
+        canhBao = canhBao.Where(c => c.ThoiGian >= tu && c.ThoiGian <= den).ToList();
 
         _hang = new List<string[]>();
         bangTongHop.Columns.Clear();

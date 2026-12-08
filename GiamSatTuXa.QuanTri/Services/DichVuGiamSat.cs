@@ -369,7 +369,7 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
         BangDieuKhien.GetRecentAlerts(soLuong).Select(ChuyenCanhBao).ToList();
 
     public IReadOnlyList<CanhBao> LayTatCaCanhBao() =>
-        BangDieuKhien.GetAllAlerts().Select(ChuyenCanhBao).ToList();
+        BangDieuKhien.GetAllAlerts()?.Select(ChuyenCanhBao).ToList() ?? new List<CanhBao>();
 
     public CanhBao? LayCanhBao(string maCanhBao)
     {
@@ -405,9 +405,8 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
 
     public IReadOnlyList<PhienHoatDongNguoiDung> LayPhienHoatDongNguoiDung()
     {
-        var tenThietBi = BangDieuKhien.GetDevices().ToDictionary(t => t.Code, t => t.Name, StringComparer.Ordinal);
-        return ThietBiDoc.GetUserSessions()
-            .Select(t => new PhienHoatDongNguoiDung(
+        var tenThietBi = BangDieuKhien.GetDevices()?.ToDictionary(t => t.Code, t => t.Name, StringComparer.Ordinal) ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        return ThietBiDoc.GetUserSessions()?.Select(t => new PhienHoatDongNguoiDung(
                 t.Id,
                 t.WindowsAccount,
                 tenThietBi.TryGetValue(t.DeviceCode, out string? ten) ? ten : t.DeviceCode,
@@ -417,7 +416,7 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
                 t.LockState,
                 t.Duration,
                 t.Active))
-            .ToList();
+            .ToList() ?? new List<PhienHoatDongNguoiDung>();
     }
 
     public IReadOnlyList<HoatDongNguoiDung> LayHoatDongGanNhat(DateTime tu, DateTime den) =>
@@ -440,7 +439,7 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
         DateTime tu,
         DateTime den) =>
         ThietBiDoc.GetInputSessions(maThietBi, nguoiDung, tu, den)
-            .Select(t => new PhienNhapLieu(
+            ?.Select(t => new PhienNhapLieu(
                 t.Id,
                 t.DeviceName,
                 t.UserName,
@@ -449,7 +448,7 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
                 t.EventCount,
                 t.Duration,
                 t.StatusText))
-            .ToList();
+            .ToList() ?? new List<PhienNhapLieu>();
 
     public IReadOnlyList<DiemNhapLieu> LayLichSuNhapLieu(DateTime tu, DateTime den) =>
         BangDieuKhien.GetInputHistory(tu, den)
@@ -490,8 +489,8 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
 
     public IReadOnlyList<DiemOnlineOffline> LayLichSuOnlineOfflineTheoKhoang(DateTime tu, DateTime den) =>
         ThongSoKho.GetStatusHistory(tu, den)
-            .Select(t => new DiemOnlineOffline(t.RecordedAt, t.Online, t.Offline))
-            .ToList();
+            ?.Select(t => new DiemOnlineOffline(t.RecordedAt, t.Online, t.Offline))
+            .ToList() ?? new List<DiemOnlineOffline>();
 
     public IReadOnlyList<ChiSoTaiNguyen> LayLichSuTaiNguyen(int soDiem) =>
         BangDieuKhien.GetRecentResources(soDiem)
@@ -509,7 +508,7 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
         DateTime tu,
         DateTime den) =>
         ThongSoKho.Query(maThietBi, maNhom, tu, den)
-            .Select(t => new MauTaiNguyen(
+            ?.Select(t => new MauTaiNguyen(
                 t.RecordedAt,
                 t.DeviceCode,
                 LamTron(t.Cpu),
@@ -520,7 +519,7 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
                 LamTron(t.UploadMbps),
                 LamTron(t.DownloadMbps),
                 TimeSpan.FromSeconds(t.UptimeSeconds)))
-            .ToList();
+            .ToList() ?? new List<MauTaiNguyen>();
 
     public IReadOnlyList<PhienXemManHinh> LayPhienXemManHinh() =>
         BangDieuKhien.GetScreenSessions().Select(ChuyenPhien).ToList();
