@@ -62,7 +62,7 @@ public sealed class ScreenStreamClient
                     CodecManHinh = video is null ? "jpeg" : H264AnnexB.Codec,
                     ChieuRongKhung = video?.KichThuoc.Width ?? 0,
                     ChieuCaoKhung = video?.KichThuoc.Height ?? 0,
-                    KhungHinhGiay = video is null ? 0 : 30
+                    KhungHinhGiay = video is null ? 0 : NguonVideoManHinh.SoKhungGiay
                 };
                 await XuLyGoiTinTcp.GuiJsonAsync(luong, batTay, huyBo).ConfigureAwait(false);
 
@@ -83,7 +83,7 @@ public sealed class ScreenStreamClient
                 BaoTrangThai(
                     LoaiTrangThai.DangGiamSatManHinh,
                     video is null ? "Đang được giám sát màn hình (JPEG dự phòng)."
-                        : $"Đang được giám sát màn hình (H.264 · {video.BoMaHoa} · 30 FPS).");
+                        : $"Đang được giám sát màn hình (H.264 · {video.BoMaHoa} · {NguonVideoManHinh.SoKhungGiay} FPS).");
                 GiamSat = true;
 
                 if (video is not null)
