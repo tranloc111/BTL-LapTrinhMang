@@ -89,6 +89,8 @@ internal static class GiaLapDuLieu
             UploadMbps = Math.Round(ngauNhien.NextDouble() * 40, 1),
             DownloadMbps = Math.Round(ngauNhien.NextDouble() * 85, 1),
             UptimeSeconds = (long)(DateTime.Now - batDau).TotalSeconds,
+            // Nhiệt độ mô phỏng 38–82 °C, dính với mức CPU để biểu đồ có nhịp.
+            TemperatureC = Math.Round(38 + (cpu / 100D) * 44 + ngauNhien.NextDouble() * 4, 1),
             Hardware = new HardwareInfo
             {
                 CpuName = Cpu[(int)(dangKy.MachineCode.GetHashCode() & 0x7FFFFFFF) % Cpu.Length],
