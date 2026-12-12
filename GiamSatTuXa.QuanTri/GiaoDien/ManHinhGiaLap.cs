@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using GiamSatTuXa.QuanTri.Services;
 
@@ -8,11 +9,15 @@ namespace GiamSatTuXa.QuanTri.GiaoDien;
 /// <summary>
 /// Khung hiển thị màn hình Client real-time.
 /// - Nhận video H.264/JPEG từ Server qua cổng xem (9102).
-/// - Chỉ giữ ảnh mới nhất, không dồn BeginInvoke; FPS đếm khung thực sự được vẽ.
+/// - Khung mới nhất được vẽ ngay qua BeginInvoke (dồn về 1 lần khi UI bận),
+///   FPS đếm khung thực sự được vẽ.
 /// - Vẽ giữ tỷ lệ gốc (letterbox), hỗ trợ zoom/pan chuột, hiển thị FPS thực tế.
 /// </summary>
 public sealed class ManHinhGiaLap : Control
 {
+    /// <summary>Fps giải mã khi ở chế độ lưới (9 ô); xem lớn lấy toàn bộ khung nguồn.</summary>
+    private const int FpsLuoi = 15;
+
     private readonly System.Windows.Forms.Timer _timer = new();
     private readonly System.Windows.Forms.Timer _frameTimer = new();
     private string _tenThietBi = "—";
@@ -22,7 +27,7 @@ public sealed class ManHinhGiaLap : Control
     private string _doPhanGiai = "1920 x 1080";
     private bool _dangChiaSe;
     private string _thongBaoDung = "Phiên đã kết thúc";
-    private Image? _frameAnh;
+    private Bitmap? _frameAnh;
     private byte[]? _khungGoc;
     private ManHinhStreamClient? _stream;
     private CancellationTokenSource? _huyStream;
@@ -44,8 +49,64 @@ public sealed class ManHinhGiaLap : Control
     private long _soKhungDaDem;
     private string _dinhDangVideo = "";
     private bool _dangDocAnhDuPhong;
+    private bool _tamDung;
+    private bool _cheDoLuoi;
+    private volatile bool _dangKeoVe;
+    private LinearGradientBrush? _nenBrush;
+    private Size _nenKichThuoc = Size.Empty;
+    private IntPtr _hDib;
+    private IntPtr _hDibBits;
+    private int _dibRong, _dibCao;
+    private Bitmap? _dibCua;
 
     public long SoKhungDaVe { get; private set; }
+
+    /// <summary>Khung đã nhận từ stream (mục tiêu so với SoKhungDaVe để biết mất ở khâu nào).</summary>
+    public long SoKhungNhan { get; private set; }
+    public DateTime? LanNhanKhung { get; private set; }
+    public bool ChoPhepThuPhong { get; set; } = true;
+    public bool HienThiFps { get; set; } = true;
+
+    /// <summary>
+    /// true = ô lưới: decoder chỉ giải mã 15 fps cho chín luồng cùng chạy không tràn;
+    /// false = xem lớn: toàn bộ khung nguồn (30/60 fps). Đổi chế độ sẽ mở lại luồng.
+    /// </summary>
+    public bool CheDoLuoi
+    {
+        get => _cheDoLuoi;
+        set
+        {
+            if (_cheDoLuoi == value) return;
+            _cheDoLuoi = value;
+            // Mở lại luồng để decoder nhận giới hạn fps mới; mất dưới 2 giây,
+            // trong lúc đó vẫn hiển thị ảnh cuối cùng.
+            if (_huyStream is not null)
+            {
+                DungStream();
+                CapNhatTimer();
+            }
+        }
+    }
+
+    /// <summary>Dừng nhận video nhưng giữ ảnh cuối; tiếp tục sẽ mở lại stream từ khung khóa.</summary>
+    public bool TamDung
+    {
+        get => _tamDung;
+        set
+        {
+            if (_tamDung == value) return;
+            _tamDung = value;
+            CapNhatTimer();
+            lock (_khoaAnh)
+            {
+                _anhChoVe?.Dispose();
+                _anhChoVe = null;
+            }
+            _khungNhan.Clear();
+            _fpsHienThi = 0;
+            Invalidate();
+        }
+    }
 
     public ManHinhGiaLap()
     {
@@ -97,6 +158,15 @@ public sealed class ManHinhGiaLap : Control
         bool dangChiaSe,
         string? thongBaoDung = null)
     {
+        bool doiNguon = _maThietBi != maThietBi || _maPhien != maPhien;
+        if (doiNguon)
+        {
+            DungStream();
+            XoaKhungHinh();
+            _dinhDangVideo = string.Empty;
+            _zoom = 1;
+            _pan = PointF.Empty;
+        }
         _maPhien = maPhien;
         _maThietBi = maThietBi;
         _tenThietBi = tenThietBi;
@@ -104,15 +174,18 @@ public sealed class ManHinhGiaLap : Control
         _doPhanGiai = doPhanGiai;
         _thongBaoDung = string.IsNullOrWhiteSpace(thongBaoDung) ? "Phiên đã kết thúc" : thongBaoDung;
         DangChiaSe = dangChiaSe;
+        if (doiNguon) CapNhatTimer();
     }
 
     private void XoaKhungHinh()
     {
         _frameAnh?.Dispose();
         _frameAnh = null;
+        GiaiPhongDib();
         _khungGoc = null;
         _khungNhan.Clear();
         _fpsHienThi = 0;
+        LanNhanKhung = null;
         lock (_khoaAnh)
         {
             _anhChoVe?.Dispose();
@@ -138,6 +211,10 @@ public sealed class ManHinhGiaLap : Control
             _frameTimer.Tick -= FrameTimer_Tick;
             _frameTimer.Dispose();
 
+            _nenBrush?.Dispose();
+            _nenBrush = null;
+            GiaiPhongDib();
+
             DungStream();
             XoaKhungHinh();
         }
@@ -147,7 +224,7 @@ public sealed class ManHinhGiaLap : Control
 
     private void CapNhatTimer()
     {
-        bool bat = _dangChiaSe && Visible && !DesignMode;
+        bool bat = _dangChiaSe && !_tamDung && Visible && !DesignMode && !IsDisposed;
         if (bat)
         {
             _timer.Start();
@@ -198,7 +275,12 @@ public sealed class ManHinhGiaLap : Control
         _luuStream = DateTime.Now;
 
         string ma = _maThietBi;
-        _ = Task.Run(() => client.ChayAsync(ma, cts.Token));
+        int fps = _cheDoLuoi ? FpsLuoi : 0;
+        _ = Task.Run(async () =>
+        {
+            try { await client.ChayAsync(ma, cts.Token, fps).ConfigureAwait(false); }
+            finally { cts.Dispose(); }
+        });
     }
 
     private void DungStream()
@@ -215,7 +297,9 @@ public sealed class ManHinhGiaLap : Control
             client.DinhDangThayDoi -= DinhDang_ThayDoi;
         }
 
-        cts?.Cancel();
+        // Tiến trình nhận có thể vừa hoàn tất và giải phóng CTS ở luồng nền.
+        try { cts?.Cancel(); }
+        catch (ObjectDisposedException) { }
     }
 
     private void DinhDang_ThayDoi(object? sender, string dinhDang)
@@ -227,17 +311,44 @@ public sealed class ManHinhGiaLap : Control
     {
         lock (_khoaAnh)
         {
-            if (IsDisposed || !_dangChiaSe || !ReferenceEquals(sender, _stream))
+            if (IsDisposed || !_dangChiaSe || _tamDung || !ReferenceEquals(sender, _stream))
             {
                 anh.Dispose();
                 return;
             }
+            SoKhungNhan++;
             _anhChoVe?.Dispose();
             _anhChoVe = anh;
         }
+        YeuCauVe();
     }
 
-    private void Timer_Tick(object? sender, EventArgs e)
+    /// <summary>
+    /// Yêu cầu vẽ NGAY khung vừa nhận thay vì chờ chu kỳ timer 15 ms; các yêu cầu
+    /// trong lúc UI đang vẽ được gộp về một lần (chỉ giữ ảnh mới nhất).
+    /// </summary>
+    private void YeuCauVe()
+    {
+        if (_dangKeoVe || IsDisposed || !IsHandleCreated) return;
+        _dangKeoVe = true;
+        try
+        {
+            BeginInvoke((Action)(() =>
+            {
+                _dangKeoVe = false;
+                if (!IsDisposed) DoiKhungVaVe();
+            }));
+        }
+        catch (InvalidOperationException)
+        {
+            // Handle bị phá giữa chừng: timer 15ms còn đó nên khung vẫn được vẽ.
+            _dangKeoVe = false;
+        }
+    }
+
+    private void Timer_Tick(object? sender, EventArgs e) => DoiKhungVaVe();
+
+    private void DoiKhungVaVe()
     {
         Bitmap? moi;
         lock (_khoaAnh) { moi = _anhChoVe; _anhChoVe = null; }
@@ -246,6 +357,7 @@ public sealed class ManHinhGiaLap : Control
             _frameAnh?.Dispose();
             _frameAnh = moi;
             _luuStream = DateTime.Now;
+            LanNhanKhung = _luuStream;
             _khungGoc = null;
             _soKhungVe++;
             Invalidate();
@@ -258,7 +370,7 @@ public sealed class ManHinhGiaLap : Control
 
     private async void FrameTimer_Tick(object? sender, EventArgs e)
     {
-        if (_dangDocAnhDuPhong || !_dangChiaSe || string.IsNullOrWhiteSpace(_maThietBi))
+        if (_dangDocAnhDuPhong || !_dangChiaSe || _tamDung || string.IsNullOrWhiteSpace(_maThietBi))
         {
             return;
         }
@@ -284,7 +396,7 @@ public sealed class ManHinhGiaLap : Control
             string maPhien = _maPhien;
             byte[]? frame = await Task.Run(() => KhoDichVuDungChung.Kho.GiamSat.GetLatestFrame(maThietBi));
             // Trạng thái có thể đã đổi trong lúc đọc CSDL ở nền.
-            if (IsDisposed || !_dangChiaSe || _maThietBi != maThietBi || _maPhien != maPhien)
+            if (IsDisposed || !_dangChiaSe || _tamDung || !Visible || _maThietBi != maThietBi || _maPhien != maPhien)
             {
                 return;
             }
@@ -309,6 +421,8 @@ public sealed class ManHinhGiaLap : Control
 
             Image? cu = _frameAnh;
             _frameAnh = moi;
+            LanNhanKhung = DateTime.Now;
+            _soKhungVe++;
             _khungGoc = frame;
             cu?.Dispose();
             Invalidate();
@@ -323,7 +437,7 @@ public sealed class ManHinhGiaLap : Control
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (_frameAnh is null) return;
+        if (!ChoPhepThuPhong || _frameAnh is null) return;
 
         float zoomCu = _zoom;
         float delta = e.Delta > 0 ? 1.15f : 1f / 1.15f;
@@ -343,9 +457,10 @@ public sealed class ManHinhGiaLap : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && Control.ModifierKeys == Keys.Control))
+        if (ChoPhepThuPhong && (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && Control.ModifierKeys == Keys.Control)))
         {
             _dangKeo = true;
+            Capture = true;
             _lastMouse = e.Location;
             Cursor = Cursors.Hand;
         }
@@ -367,9 +482,10 @@ public sealed class ManHinhGiaLap : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (e.Button == MouseButtons.Middle || (e.Button == MouseButtons.Left && Control.ModifierKeys == Keys.Control))
+        if (_dangKeo)
         {
             _dangKeo = false;
+            Capture = false;
             Cursor = Cursors.Default;
         }
     }
@@ -377,6 +493,7 @@ public sealed class ManHinhGiaLap : Control
     protected override void OnDoubleClick(EventArgs e)
     {
         base.OnDoubleClick(e);
+        if (!ChoPhepThuPhong) return;
         // Double-click: reset zoom/pan
         _zoom = 1.0f;
         _pan = PointF.Empty;
@@ -404,6 +521,118 @@ public sealed class ManHinhGiaLap : Control
         path.CloseFigure();
         g.FillPath(brush, path);
     }
+
+    /// <summary>
+    /// Vẽ ảnh video bằng GDI StretchBlt thay vì GDI+ DrawImage (đo được gấp ~3–10 lần
+    /// nhanh hơn trên máy chuẩn). Khung được memcpy vào một DIB section dựng sẵn
+    /// (GetHbitmap tạo mới mỗi khung tốn ~3ms — không đủ cho 135 paint/giây ở lưới);
+    /// thu nhỏ dùng COLORONCOLOR (0.5ms), giữ tỷ lệ/ngoại lớn dùng HALFTONE cho mịn.
+    /// </summary>
+    private void VeAnhBangGdi(Graphics g, Bitmap anh, Rectangle dich)
+    {
+        if (dich.Width <= 0 || dich.Height <= 0) return;
+        if (!CopySangDib(anh)) return;
+
+        IntPtr hdc = g.GetHdc();
+        try
+        {
+            IntPtr mem = CreateCompatibleDC(hdc);
+            IntPtr cu = SelectObject(mem, _hDib);
+            bool thuNho = dich.Width < anh.Width * 9 / 10 || dich.Height < anh.Height * 9 / 10;
+            SetStretchBltMode(hdc, thuNho ? 3 /*COLORONCOLOR*/ : 4 /*HALFTONE*/);
+            StretchBlt(hdc, dich.X, dich.Y, dich.Width, dich.Height, mem, 0, 0, anh.Width, anh.Height, 0x00CC0020 /*SRCCOPY*/);
+            SelectObject(mem, cu);
+            DeleteDC(mem);
+        }
+        finally { g.ReleaseHdc(hdc); }
+    }
+
+    /// <summary>
+    /// Sao chép pixel khung vào DIB section 32bpp (top-down). DIB và Bitmap đều có
+    /// stride = chiều rộng × 4 nên chỉ cần một lần memcpy; đã copy rồi thì bỏ qua.
+    /// </summary>
+    private bool CopySangDib(Bitmap anh)
+    {
+        if (_hDib == IntPtr.Zero || _dibRong != anh.Width || _dibCao != anh.Height)
+        {
+            GiaiPhongDib();
+            var tieuDe = new BITMAPINFOHEADER
+            {
+                biSize = 40,
+                biWidth = anh.Width,
+                biHeight = -anh.Height, // top-down
+                biPlanes = 1,
+                biBitCount = 32
+            };
+            _hDib = CreateDIBSection(IntPtr.Zero, ref tieuDe, 0, out _hDibBits, IntPtr.Zero, 0);
+            if (_hDib == IntPtr.Zero) return false;
+            _dibRong = anh.Width;
+            _dibCao = anh.Height;
+        }
+        if (ReferenceEquals(_dibCua, anh)) return true;
+
+        try
+        {
+            BitmapData data = anh.LockBits(
+                new Rectangle(0, 0, anh.Width, anh.Height),
+                ImageLockMode.ReadOnly,
+                PixelFormat.Format32bppPArgb);
+            try
+            {
+                int doDong = anh.Width * 4;
+                if (data.Stride == doDong)
+                {
+                    RtlMoveMemory(_hDibBits, data.Scan0, doDong * anh.Height);
+                }
+                else
+                {
+                    for (int y = 0; y < anh.Height; y++)
+                        RtlMoveMemory(IntPtr.Add(_hDibBits, y * doDong), IntPtr.Add(data.Scan0, y * data.Stride), doDong);
+                }
+            }
+            finally { anh.UnlockBits(data); }
+            _dibCua = anh;
+            return true;
+        }
+        catch (Exception)
+        {
+            // Ảnh bị dispose giữa chừng (luồng stream vừa thay khung): bỏ qua khung này.
+            return false;
+        }
+    }
+
+    private void GiaiPhongDib()
+    {
+        if (_hDib != IntPtr.Zero) { DeleteObject(_hDib); _hDib = IntPtr.Zero; }
+        _hDibBits = IntPtr.Zero;
+        _dibRong = _dibCao = 0;
+        _dibCua = null;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct BITMAPINFOHEADER
+    {
+        public int biSize, biWidth, biHeight;
+        public short biPlanes, biBitCount;
+        public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
+    }
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr obj);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern int SetStretchBltMode(IntPtr hdc, int mode);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern bool StretchBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest, IntPtr hdcSrc, int xSrc, int ySrc, int wSrc, int hSrc, int rop);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern void RtlMoveMemory(IntPtr destination, IntPtr source, int length);
 
     /// <summary>Tính vùng vẽ ảnh giữ đúng tỷ lệ gốc (letterbox) bên trong khung chứa.</summary>
     private Rectangle VungFit(Rectangle chua, Size kichThuoc)
@@ -434,35 +663,37 @@ public sealed class ManHinhGiaLap : Control
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
-        // Nền gradient tối
-        using (var nen = new LinearGradientBrush(
-            new Rectangle(Point.Empty, Size),
-            UiTheme.Mau("#0F172A"),
-            UiTheme.Mau("#1E293B"),
-            LinearGradientMode.ForwardDiagonal))
+        // Nền gradient tối — cache theo kích thước, không tạo mới mỗi lần vẽ.
+        if (_nenBrush is null || _nenKichThuoc != Size)
         {
-            g.FillRectangle(nen, new Rectangle(0, 0, Width, Height));
+            _nenBrush?.Dispose();
+            _nenBrush = new LinearGradientBrush(
+                new Rectangle(Point.Empty, Size),
+                UiTheme.Mau("#0F172A"),
+                UiTheme.Mau("#1E293B"),
+                LinearGradientMode.ForwardDiagonal);
+            _nenKichThuoc = Size;
         }
+        g.FillRectangle(_nenBrush, new Rectangle(0, 0, Width, Height));
 
-        // Vùng hiển thị ảnh: chiếm gần như toàn bộ control, trừ thanh header/footer mỏng
-        int le = LogicalToDeviceUnits(8);
-        int caoHeader = Math.Max(LogicalToDeviceUnits(24), Height / 14);
-        int caoFooter = Math.Max(LogicalToDeviceUnits(22), Height / 16);
-        Rectangle vungAnh = new Rectangle(le, caoHeader + 4, Width - 2 * le, Height - caoHeader - caoFooter - 8);
+        // Thanh thông tin thuộc trang chứa; toàn bộ khung này dành cho video.
+        Rectangle vungAnh = ClientRectangle;
 
         if (_dangChiaSe && _frameAnh is not null)
         {
-            // Vẽ giữ đúng tỷ lệ gốc (letterbox) với interpolation chất lượng cao
+            // Vẽ giữ đúng tỷ lệ gốc (letterbox). GDI+ DrawImage trên máy này rất chậm
+            // (~25–70ms/ảnh) nên video đi bằng StretchBlt của GDI (~8ms); badge bo góc
+            // vẫn vẽ bằng GDI+ (nhỏ, rẻ). AntiAlias chỉ cần cho badge.
             Rectangle khung = VungFit(vungAnh, _frameAnh.Size);
-            g.InterpolationMode = InterpolationMode.Bilinear;
-            g.PixelOffsetMode = PixelOffsetMode.Default;
-            g.DrawImage(_frameAnh, khung);
+            g.Flush();
+            VeAnhBangGdi(g, _frameAnh, khung);
             if (_soKhungDaDem != _soKhungVe)
             {
                 _soKhungDaDem = _soKhungVe;
                 SoKhungDaVe++;
                 _khungNhan.Enqueue(DateTime.UtcNow);
             }
+            g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.Bilinear;
             g.PixelOffsetMode = PixelOffsetMode.Default;
         }
@@ -480,39 +711,19 @@ public sealed class ManHinhGiaLap : Control
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 
-        // Header nhỏ gọn: phiên · thiết bị · người dùng | zoom | FPS
-        using (var headerBrush = new SolidBrush(Color.FromArgb(200, 15, 23, 42)))
-        {
-            g.FillRectangle(headerBrush, 0, 0, Width, caoHeader);
-        }
+        if (!HienThiFps) return;
 
-        string tieuDe = $"{_maPhien} · {_tenThietBi} · {_nguoiDung}";
-        TextRenderer.DrawText(
-            g,
-            tieuDe,
-            UiTheme.ChuDam85,
-            new Rectangle(le, 0, Width - 2 * le - 120, caoHeader),
-            Color.White,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-
-        string zoomText = $"{_zoom * 100:0}%";
-        TextRenderer.DrawText(
-            g,
-            zoomText,
-            UiTheme.ChuDam85,
-            new Rectangle(Width - le - 110, 0, 50, caoHeader),
-            Color.FromArgb(200, 220, 226, 232),
-            TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
-
-        // Badge FPS nhỏ góc trên phải
-        string fpsText = $"{_fpsHienThi:0} fps";
+        int le = LogicalToDeviceUnits(8);
+        string fpsText = _tamDung ? "Tạm dừng" : $"{_fpsHienThi:0} fps";
+        if (_zoom != 1) fpsText = $"{_zoom * 100:0}% · {fpsText}";
         Size fpsSize = TextRenderer.MeasureText(fpsText, UiTheme.ChuThuong85);
         Rectangle fpsBadge = new Rectangle(
-            Width - le - fpsSize.Width - 14,
-            4,
-            fpsSize.Width + 12,
-            Math.Max(caoHeader - 8, 20));
-        Color fpsMau = _fpsHienThi >= 24 ? UiTheme.XanhLa
+            Width - le - fpsSize.Width - LogicalToDeviceUnits(12),
+            le,
+            fpsSize.Width + LogicalToDeviceUnits(12),
+            LogicalToDeviceUnits(24));
+        Color fpsMau = _tamDung ? UiTheme.ChuPhu
+            : _fpsHienThi >= 24 ? UiTheme.XanhLa
             : _fpsHienThi >= 15 ? UiTheme.Cam
             : UiTheme.Do;
         using (var fpsBrush = new SolidBrush(Color.FromArgb(160, fpsMau.R, fpsMau.G, fpsMau.B)))
@@ -526,29 +737,5 @@ public sealed class ManHinhGiaLap : Control
             new Rectangle(fpsBadge.X + 6, fpsBadge.Y, fpsBadge.Width - 12, fpsBadge.Height),
             Color.White,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-
-        // Footer: độ phân giải | giờ | hint
-        using (var footerBrush = new SolidBrush(Color.FromArgb(210, 15, 23, 42)))
-        {
-            g.FillRectangle(footerBrush, 0, Height - caoFooter, Width, caoFooter);
-        }
-
-        string dongHo = $"{_doPhanGiai}   {_dinhDangVideo}   {DateTime.Now:HH:mm:ss}";
-        TextRenderer.DrawText(
-            g,
-            dongHo,
-            UiTheme.ChuThuong85,
-            new Rectangle(le, Height - caoFooter, Width - 2 * le - 200, caoFooter),
-            Color.FromArgb(220, 226, 232),
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-
-        string hint = "Lăn chuột: zoom • Giữ giữa/chuột+Ctrl: pan • Double-click: reset";
-        TextRenderer.DrawText(
-            g,
-            hint,
-            UiTheme.ChuThuong85,
-            new Rectangle(le, Height - caoFooter, Width - 2 * le, caoFooter),
-            Color.FromArgb(150, 220, 226, 232),
-            TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
     }
 }
