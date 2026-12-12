@@ -518,7 +518,8 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
                 LamTron(t.DiskWriteMbps),
                 LamTron(t.UploadMbps),
                 LamTron(t.DownloadMbps),
-                TimeSpan.FromSeconds(t.UptimeSeconds)))
+                TimeSpan.FromSeconds(t.UptimeSeconds),
+                t.TemperatureC is { } nhietDo ? Math.Round(nhietDo, 1) : null))
             .ToList() ?? new List<MauTaiNguyen>();
 
     public IReadOnlyList<PhienXemManHinh> LayPhienXemManHinh() =>
