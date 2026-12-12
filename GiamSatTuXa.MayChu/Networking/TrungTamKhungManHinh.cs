@@ -12,7 +12,11 @@ public sealed class TrungTamKhungManHinh
 
     public sealed class DangKyXem
     {
-        public Channel<byte[]> Kenh { get; } = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(3)
+        /// <summary>
+        /// Hàng đợi tới người xem. Để sâu (16) cho phép UI bận vài chục mili giây
+        /// mà không phải đồng bộ lại bằng IDR; vẫn TryWrite nên không bao giờ chặn.
+        /// </summary>
+        public Channel<byte[]> Kenh { get; } = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(16)
         {
             FullMode = BoundedChannelFullMode.Wait, SingleReader = false
         });
