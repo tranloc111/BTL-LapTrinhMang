@@ -154,7 +154,7 @@ public sealed class DichVuCauHinh : IDichVuCauHinh
         UngDungOptions tuyChon = CauHinhUngDung.Doc();
         return new CauHinhHeThong(
             new CauHinhMayChu(tuyChon.ServerAddress, tuyChon.DataPort, false),
-            new CauHinhThuThap(5, 5, true, true, true, true, 90),
+            new CauHinhThuThap(1, 1, true, true, true, true, 90),
             new CauHinhCanhBao(90, 92, 95, 3),
             new CauHinhBaoMat(true, true, true, 5, 1),
             new CauHinhQuyenRiengTu(90, 365, 30, 30, true, "Thông báo trong ứng dụng + email quản trị"),
@@ -203,14 +203,14 @@ public sealed class DichVuCauHinh : IDichVuCauHinh
             return "Port TCP phải nằm trong khoảng 1–65535.";
         }
 
-        if (cauHinh.ThuThap.ChuKyGuiGiay is < 5 or > 3600)
+        if (cauHinh.ThuThap.ChuKyGuiGiay is < 1 or > 3600)
         {
-            return "Chu kỳ gửi dữ liệu của Client phải từ 5 đến 3600 giây.";
+            return "Chu kỳ gửi dữ liệu của Client phải từ 1 đến 3600 giây.";
         }
 
-        if (cauHinh.ThuThap.ChuKyDashboardGiay is < 2 or > 300)
+        if (cauHinh.ThuThap.ChuKyDashboardGiay is < 1 or > 300)
         {
-            return "Chu kỳ cập nhật Dashboard phải từ 2 đến 300 giây.";
+            return "Chu kỳ cập nhật Dashboard phải từ 1 đến 300 giây.";
         }
 
         if (!cauHinh.ThuThap.ThuCpu && !cauHinh.ThuThap.ThuRam &&
