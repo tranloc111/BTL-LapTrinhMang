@@ -5,18 +5,30 @@ using GiamSatTuXa.DungChung.GiaoThuc;
 
 namespace GiamSatTuXa.QuanTri.Services;
 
-/// <summary>Giải mã H.264 bằng D3D11VA; chuyển BGRA về WinForms, giữ đúng một ảnh chờ vẽ.</summary>
+/// <summary>
+/// Giải mã H.264 bằng D3D11VA; chuyển BGRA về WinForms, giữ đúng một ảnh chờ vẽ.
+/// Khi hàng đợi tràn (nhiều luồng cùng lúc, máy yếu) thì bỏ backlog và đồng bộ lại
+/// ở IDR tiếp theo NGAY TRONG decoder: không ném lỗi, không kết nối lại phiên.
+/// </summary>
 public sealed class BoGiaiMaVideo : IAsyncDisposable
 {
     private readonly TienTrinhVideo _tienTrinh;
     private readonly int _rong, _cao;
-    private readonly Channel<byte[]> _choGiaiMa = Channel.CreateBounded<byte[]>(8);
+    private readonly Channel<byte[]> _choGiaiMa = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(32)
+    {
+        FullMode = BoundedChannelFullMode.Wait, SingleReader = false, SingleWriter = false
+    });
     private readonly CancellationTokenSource _huy;
     private readonly Task _ghi, _doc;
     private readonly Action<Bitmap> _nhanAnh;
     private readonly System.Diagnostics.Stopwatch _tuLanNhan = System.Diagnostics.Stopwatch.StartNew();
+    private volatile bool _choKhoa;
 
-    public BoGiaiMaVideo(int rong, int cao, Action<Bitmap> nhanAnh, CancellationToken huyBo, bool dungGpu)
+    /// <param name="fpsGioiHan">
+    /// Giới hạn khung giải mã ra pipe (0 = lấy toàn bộ). Ô lưới dùng 15 fps để 9
+    /// decoder cùng chạy không bị tràn; xem lớn dùng toàn bộ khung của nguồn.
+    /// </param>
+    public BoGiaiMaVideo(int rong, int cao, Action<Bitmap> nhanAnh, CancellationToken huyBo, bool dungGpu, int fpsGioiHan = 0)
     {
         if (rong < 2 || rong > 1920 || cao < 2 || cao > 1080)
             throw new InvalidDataException("Kích thước video không hợp lệ.");
@@ -25,8 +37,11 @@ public sealed class BoGiaiMaVideo : IAsyncDisposable
         var args = new List<string> { "-hide_banner", "-loglevel", "error", "-nostdin",
             "-probesize", "32", "-analyzeduration", "0", "-flags", "low_delay" };
         if (dungGpu) args.AddRange(new[] { "-hwaccel", "d3d11va" });
+        // fps (nếu có) chạy TRƯỚC format=bgra: chỉ tải về CPU số khung thực sự vẽ,
+        // cắt một nửa chi phí pipe + Bitmap cho mỗi ô lưới.
+        string boLoc = fpsGioiHan > 0 ? $"fps={fpsGioiHan},format=bgra" : "format=bgra";
         args.AddRange(new[] { "-f", "h264", "-i", "pipe:0", "-an", "-fps_mode", "passthrough",
-            "-vf", "format=bgra", "-threads", "2", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1" });
+            "-vf", boLoc, "-threads", "2", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1" });
         _tienTrinh = new TienTrinhVideo(args, _huy.Token);
         _ghi = GhiAsync();
         _doc = DocAsync();
@@ -34,7 +49,33 @@ public sealed class BoGiaiMaVideo : IAsyncDisposable
 
     public bool DaDung => _ghi.IsCompleted || _doc.IsCompleted || _tuLanNhan.Elapsed > TimeSpan.FromSeconds(5);
 
-    public bool ThuGui(byte[] khung) => !DaDung && _choGiaiMa.Writer.TryWrite(khung);
+    /// <summary>
+    /// Nạp một access unit. Trả false CHỈ khi decoder đã chết (cần mở phiên mới);
+    /// tràn hàng đợi được tự xử lý bằng cách chờ IDR nên luôn trả true khi còn sống.
+    /// </summary>
+    public bool ThuGui(byte[] khung)
+    {
+        if (DaDung) return false;
+        if (_choKhoa)
+        {
+            // Đang chờ IDR sau lần tràn trước: bỏ P-frame cho đến khi có khung khóa.
+            if (!H264AnnexB.LaKhungKhoa(khung)) return true;
+            while (_choGiaiMa.Reader.TryRead(out _)) { }
+            _choKhoa = false;
+        }
+        if (_choGiaiMa.Writer.TryWrite(khung)) return true;
+
+        // Hàng đợi đầy: bỏ ngay backlog (khung mới nhất nếu là IDR được giữ lại),
+        // không kết nối lại — mất tối đa một chu kỳ IDR (1 giây) để đồng bộ.
+        while (_choGiaiMa.Reader.TryRead(out _)) { }
+        if (H264AnnexB.LaKhungKhoa(khung))
+        {
+            _choGiaiMa.Writer.TryWrite(khung);
+            return true;
+        }
+        _choKhoa = true;
+        return true;
+    }
 
     private async Task GhiAsync()
     {
