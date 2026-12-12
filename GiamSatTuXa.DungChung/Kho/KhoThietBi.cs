@@ -466,6 +466,18 @@ public sealed class KhoThietBi : IDeviceRepository
         return ketQua is null || ketQua is DBNull ? null : Convert.ToString(ketQua);
     }
 
+    public bool MarkDisconnected(string deviceCode)
+    {
+        using SqliteConnection ketNoi = _database.MoKetNoi();
+        using var lenh = ketNoi.CreateCommand();
+        lenh.CommandText = """
+            UPDATE devices SET status = 'Offline'
+            WHERE code = $code AND status <> 'Offline';
+            """;
+        lenh.Parameters.AddWithValue("$code", deviceCode);
+        return lenh.ExecuteNonQuery() > 0;
+    }
+
     public IReadOnlyList<string> MarkOffline(DateTime olderThan)
     {
         var maThietBi = new List<string>();

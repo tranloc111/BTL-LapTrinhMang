@@ -489,3 +489,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# FFmpeg được tải bằng tools/ChuanBi-FFmpeg.ps1
+tools/ffmpeg/

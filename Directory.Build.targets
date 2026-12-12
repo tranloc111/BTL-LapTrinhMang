@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'GiamSatTuXa.MayKhach' Or '$(MSBuildProjectName)' == 'GiamSatTuXa.QuanTri'">
+    <Content Include="$(MSBuildThisFileDirectory)tools\ffmpeg\**\*" Link="ffmpeg\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

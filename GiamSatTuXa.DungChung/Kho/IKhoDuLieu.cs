@@ -116,6 +116,9 @@ public interface IDeviceRepository
 
     IReadOnlyList<string> MarkOffline(DateTime olderThan);
 
+    /// <summary>Đánh dấu Offline ngay khi kết nối dữ liệu cuối cùng của thiết bị đã đóng.</summary>
+    bool MarkDisconnected(string deviceCode);
+
     void InsertStatusPoint(DateTime at, int online, int offline, int warning);
 
     void Cleanup(DateTime resourceOlderThan, DateTime alertOlderThan);
@@ -255,6 +258,15 @@ public interface IScreenRepository
     string OpenSession(string deviceCode, string viewer);
 
     bool EndSession(string id, string viewer);
+
+    /// <summary>Kết thúc mọi phiên "đang chia sẻ" của các thiết bị chỉ định (Client ngắt stream).</summary>
+    int EndSharingSessions(IReadOnlyCollection<string> deviceCodes);
+
+    /// <summary>Kết thúc các phiên "đang chia sẻ" còn treo của thiết bị đã Offline.</summary>
+    int EndSharingSessionsOfOfflineDevices();
+
+    /// <summary>Kết thúc toàn bộ phiên "đang chia sẻ" (dùng khi Server vừa khởi động lại).</summary>
+    int EndAllSharingSessions();
 
     void EnsureStreamingSession(string deviceCode, string userName, string resolution);
 

@@ -1193,6 +1193,77 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
         return lenh.ExecuteNonQuery() > 0;
     }
 
+    /// <summary>
+    /// Client dừng stream màn hình (đóng socket/hết kết nối): đóng ngay các phiên
+    /// "đang chia sẻ" của thiết bị để Quản trị không còn thấy phiên ma của máy đã off.
+    /// </summary>
+    public int EndSharingSessions(IReadOnlyCollection<string> deviceCodes)
+    {
+        if (deviceCodes is null || deviceCodes.Count == 0)
+        {
+            return 0;
+        }
+
+        using SqliteConnection ketNoi = _database.MoKetNoi();
+        using var lenh = ketNoi.CreateCommand();
+        var tenThamSo = new List<string>(deviceCodes.Count);
+        int chiSo = 0;
+        foreach (string ma in deviceCodes
+                     .Where(ma => !string.IsNullOrWhiteSpace(ma))
+                     .Distinct(StringComparer.Ordinal))
+        {
+            string thamSo = "$ma" + chiSo++;
+            tenThamSo.Add(thamSo);
+            lenh.Parameters.AddWithValue(thamSo, ma);
+        }
+
+        if (tenThamSo.Count == 0)
+        {
+            return 0;
+        }
+
+        lenh.CommandText = $"""
+            UPDATE screen_sessions SET ended_at = $at, status = 'Ended'
+            WHERE status = 'Sharing' AND device_code IN ({string.Join(", ", tenThamSo)});
+            """;
+        lenh.Parameters.AddWithValue("$at", SqliteData.Iso(DateTime.Now));
+        return lenh.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Dọn các phiên "đang chia sẻ" còn sót lại của thiết bị đã Offline (do Client bị
+    /// tắt đột ngột trước khi kịp đóng phiên). Chạy định kỳ ở vòng heartbeat.
+    /// </summary>
+    public int EndSharingSessionsOfOfflineDevices()
+    {
+        using SqliteConnection ketNoi = _database.MoKetNoi();
+        using var lenh = ketNoi.CreateCommand();
+        lenh.CommandText = """
+            UPDATE screen_sessions SET ended_at = $at, status = 'Ended'
+            WHERE status = 'Sharing'
+              AND device_code IN (SELECT code FROM devices WHERE status = 'Offline');
+            """;
+        lenh.Parameters.AddWithValue("$at", SqliteData.Iso(DateTime.Now));
+        return lenh.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Server khởi động lại: mọi kết nối của lần chạy trước đã đứt, nên các phiên
+    /// "đang chia sẻ" còn lại đều là phiên ma — đóng hết để Client kết nối lại tạo
+    /// phiên mới với thời gian bắt đầu đúng.
+    /// </summary>
+    public int EndAllSharingSessions()
+    {
+        using SqliteConnection ketNoi = _database.MoKetNoi();
+        using var lenh = ketNoi.CreateCommand();
+        lenh.CommandText = """
+            UPDATE screen_sessions SET ended_at = $at, status = 'Ended'
+            WHERE status = 'Sharing';
+            """;
+        lenh.Parameters.AddWithValue("$at", SqliteData.Iso(DateTime.Now));
+        return lenh.ExecuteNonQuery();
+    }
+
     public void EnsureStreamingSession(string deviceCode, string userName, string resolution)
     {
         using SqliteConnection ketNoi = _database.MoKetNoi();
@@ -1222,12 +1293,28 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
     public void InsertFrame(string deviceCode, DateTime capturedAt, byte[] jpeg)
     {
         using SqliteConnection ketNoi = _database.MoKetNoi();
-        using var lenh = ketNoi.CreateCommand();
-        lenh.CommandText = "INSERT INTO screen_frames(device_code, captured_at, jpeg) VALUES ($device, $at, $jpeg);";
-        lenh.Parameters.AddWithValue("$device", deviceCode);
-        lenh.Parameters.AddWithValue("$at", SqliteData.Iso(capturedAt));
-        lenh.Parameters.Add("$jpeg", SqliteType.Blob).Value = jpeg;
-        lenh.ExecuteNonQuery();
+        using var thanh = ketNoi.BeginTransaction();
+        using (var xoa = ketNoi.CreateCommand())
+        {
+            // Chỉ giữ khung mới nhất mỗi thiết bị: màn hình chỉ xem khung hiện tại,
+            // không xem lịch sử — tăng tần suất stream mà CSDL không phình.
+            xoa.Transaction = thanh;
+            xoa.CommandText = "DELETE FROM screen_frames WHERE device_code = $device;";
+            xoa.Parameters.AddWithValue("$device", deviceCode);
+            xoa.ExecuteNonQuery();
+        }
+
+        using (var lenh = ketNoi.CreateCommand())
+        {
+            lenh.Transaction = thanh;
+            lenh.CommandText = "INSERT INTO screen_frames(device_code, captured_at, jpeg) VALUES ($device, $at, $jpeg);";
+            lenh.Parameters.AddWithValue("$device", deviceCode);
+            lenh.Parameters.AddWithValue("$at", SqliteData.Iso(capturedAt));
+            lenh.Parameters.Add("$jpeg", SqliteType.Blob).Value = jpeg;
+            lenh.ExecuteNonQuery();
+        }
+
+        thanh.Commit();
     }
 
     public byte[]? GetLatestFrame(string deviceCode)
@@ -1235,7 +1322,14 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
         using SqliteConnection ketNoi = _database.MoKetNoi();
         using var lenh = ketNoi.CreateCommand();
         lenh.CommandText = """
-            SELECT jpeg FROM screen_frames WHERE device_code = $device ORDER BY id DESC LIMIT 1;
+            SELECT f.jpeg FROM screen_frames f
+            JOIN devices d ON d.code = f.device_code
+            WHERE f.device_code = $device AND d.allowed = 1 AND d.status IN ('Online', 'Warning')
+              AND EXISTS (
+                  SELECT 1 FROM screen_sessions s
+                  WHERE s.device_code = f.device_code AND s.status = 'Sharing'
+                    AND f.captured_at >= s.started_at)
+            ORDER BY f.id DESC LIMIT 1;
             """;
         lenh.Parameters.AddWithValue("$device", deviceCode);
         object? giaTri = lenh.ExecuteScalar();

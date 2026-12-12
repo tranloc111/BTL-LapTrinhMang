@@ -5,7 +5,7 @@
 | Project | Framework | Vai trò |
 |---|---|---|
 | `GiamSatTuXa.DungChung` | .NET 8 | Model, interface, repository, service dùng chung; schema SQL nhúng |
-| `GiamSatTuXa.MayChu` | .NET 8 (Console) | Server: 2 listener TCP, ghép nối, ingestion, ghi SQLite, nhật ký |
+| `GiamSatTuXa.MayChu` | .NET 8 (Console) | Server: 3 listener TCP (dữ liệu/màn hình/xem), ghép nối, ingestion, ghi SQLite, nhật ký |
 | `GiamSatTuXa.MayKhach` | .NET 8-windows (WinForms) | Client Agent thật (giữ nguyên) |
 | `GiamSatTuXa.MayKhach.Simulator` | .NET 8 (Console) | Giả lập nhiều Client theo đúng giao thức — **chỉ dùng cho test, không build ở cấu hình Release** |
 | `GiamSatTuXa.QuanTri` | .NET 8-windows (WinForms) | Controller/Dashboard: đọc SQLite qua interface, thao tác quản trị qua service |
@@ -31,11 +31,37 @@ SQLite bật WAL, `[Server]` và `[Controller]` cùng trỏ một tệp.
 - Cổng dữ liệu (`DataPort`): `[4 byte độ dài big-endian][JSON]` — `ThongDiep` gồm
   `ghep-noi`, `ghep-noi-trang-thai`, `thong-so`, `phan-hoi`.
 - Cổng màn hình (`ScreenPort`): bắt tay `ThongDiep` (`man-hinh` + token), sau đó
-  `[4 byte độ dài][JPEG bytes]`.
+  `[4 byte độ dài big-endian][access unit H.264 Annex B]`. Bắt tay có
+  `CodecManHinh=h264-annexb`, `ChieuRongKhung`, `ChieuCaoKhung`, `KhungHinhGiay`.
+  Client cũ bỏ trống codec vẫn gửi JPEG.
+- Cổng xem (`ViewPort`, mặc định `9102`): bắt tay `xem-man-hinh` + `DeviceCode`;
+  phản hồi có codec/kích thước rồi Server chuyển tiếp các khung qua RAM.
+  `theo-doi-du-lieu` trên cùng cổng đăng ký sự kiện `cap-nhat-du-lieu` cho Dashboard.
 - Không dùng mã ghép nối cố định. Thiết bị mới vào hàng chờ; Admin duyệt trên Dashboard;
   Server cấp GUID nội bộ + token; token được gửi lại mỗi lần kết nối; hỗ trợ thu hồi.
 
 ## Chạy Client Agent thật
+
+Chuẩn bị FFmpeg một lần trên máy build (Windows x64), sau đó build:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/ChuanBi-FFmpeg.ps1
+dotnet build GiamSatTuXa.slnx
+```
+
+Build/publish tự sao chép `tools/ffmpeg/` vào thư mục `ffmpeg/` cạnh ứng dụng Client
+và Quản trị. Khi chuyển sang máy khác, chép cả thư mục output/publish, gồm FFmpeg
+và giấy phép đi kèm. Server không cần cài FFmpeg. Có thể dùng bản riêng qua
+`GIAMSATTUXA_FFMPEG` (đường dẫn đầy đủ đến `ffmpeg.exe`).
+
+Màn hình chính được chụp bằng Desktop Duplication, giới hạn 1280×720 và giữ tỷ lệ,
+30 FPS, H.264 khoảng 3,5 Mbit/s. Thử encoder AMD AMF, NVIDIA NVENC, Intel QSV,
+rồi libx264 nếu GPU không hỗ trợ. Quản trị thử giải mã D3D11VA, có đường CPU dự phòng.
+Đây là mục tiêu cấu hình; FPS thực tế phụ thuộc GPU, driver, mạng và số màn hình đang xem.
+Badge FPS đếm khung thực sự được vẽ. H.264 không lưu video xuống SQLite; khi mất
+stream, giao diện bỏ hình cũ. Client không có FFmpeg dùng JPEG tương thích cũ.
+
+Xem [quyết định về luồng video](docs/decisions/0001-video-h264.md).
 
 ```powershell
 dotnet run --project GiamSatTuXa.MayKhach
