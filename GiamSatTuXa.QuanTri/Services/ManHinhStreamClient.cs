@@ -16,7 +16,8 @@ public sealed class ManHinhStreamClient
     public event EventHandler<Bitmap>? KhungMoi;
     public event EventHandler<string>? DinhDangThayDoi;
 
-    public async Task ChayAsync(string maThietBi, CancellationToken huyBo)
+    /// <param name="fpsGioiHan">Giới hạn fps giải mã (0 = toàn bộ); ô lưới dùng 15 để9 decoder cùng chạy.</param>
+    public async Task ChayAsync(string maThietBi, CancellationToken huyBo, int fpsGioiHan = 0)
     {
         int lanThatBai = 0;
         bool dungGpu = true;
@@ -55,7 +56,7 @@ public sealed class ManHinhStreamClient
                 bool h264 = phanHoi.CodecManHinh == H264AnnexB.Codec;
                 DinhDangThayDoi?.Invoke(this, h264 ? "H.264 · " + (dungGpu ? "GPU" : "CPU") : "JPEG");
                 await using var giaiMa = h264
-                    ? new BoGiaiMaVideo(phanHoi.ChieuRongKhung, phanHoi.ChieuCaoKhung, NhanAnh, huyBo, dungGpu)
+                    ? new BoGiaiMaVideo(phanHoi.ChieuRongKhung, phanHoi.ChieuCaoKhung, NhanAnh, huyBo, dungGpu, fpsGioiHan)
                     : null;
 
                 while (!huyBo.IsCancellationRequested)
@@ -72,9 +73,10 @@ public sealed class ManHinhStreamClient
                     {
                         if (!giaiMa.ThuGui(khung))
                         {
-                            // Khởi động lại decoder/phiên xem để nhận lại IDR; không tích hàng đợi.
+                            // Decoder đã chết (FFmpeg dừng): mở lại phiên để nhận IDR;
+                            // tràn hàng đợi đã được decoder tự đồng bộ, không đi qua đây.
                             if (giaiMa.DaDung) dungGpu = false;
-                            throw new IOException("Bộ giải mã không theo kịp luồng video.");
+                            throw new IOException("Bộ giải mã video đã dừng.");
                         }
                     }
                     else
@@ -89,10 +91,11 @@ public sealed class ManHinhStreamClient
             {
                 break;
             }
-            catch (Exception)
+            catch (Exception loi)
             {
                 // Mất kết nối Server hoặc phiên xem bị đóng: tự thử lại sau,
                 // lỗi stream không được làm sập UI (đường dự phòng đọc CSDL giữ hình).
+                System.Diagnostics.Debug.WriteLine($"[ManHinhStreamClient] {loi.GetType().Name}: {loi.Message}");
                 lanThatBai++;
                 try
                 {
