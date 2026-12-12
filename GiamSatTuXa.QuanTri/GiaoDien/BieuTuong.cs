@@ -36,6 +36,36 @@ public static class BieuTuong
 
         switch (khoa)
         {
+            case "toan-man-hinh":
+            {
+                float doan = w * 0.3F;
+                g.DrawLines(but, new[] { new PointF(x, y + doan), new PointF(x, y), new PointF(x + doan, y) });
+                g.DrawLines(but, new[] { new PointF(x + w - doan, y), new PointF(x + w, y), new PointF(x + w, y + doan) });
+                g.DrawLines(but, new[] { new PointF(x, y + h - doan), new PointF(x, y + h), new PointF(x + doan, y + h) });
+                g.DrawLines(but, new[] { new PointF(x + w - doan, y + h), new PointF(x + w, y + h), new PointF(x + w, y + h - doan) });
+                break;
+            }
+
+            case "lam-moi":
+            {
+                g.DrawArc(but, x + w * 0.08F, y + h * 0.08F, w * 0.84F, h * 0.84F, 35, 290);
+                g.DrawLines(but, new[] { new PointF(x + w * 0.62F, y + h * 0.08F), new PointF(x + w * 0.9F, y + h * 0.08F), new PointF(x + w * 0.9F, y + h * 0.36F) });
+                break;
+            }
+
+            case "tam-dung":
+                g.FillRectangle(co, x + w * 0.18F, y + h * 0.08F, w * 0.22F, h * 0.84F);
+                g.FillRectangle(co, x + w * 0.6F, y + h * 0.08F, w * 0.22F, h * 0.84F);
+                break;
+
+            case "dung":
+                g.FillRectangle(co, x + w * 0.12F, y + h * 0.12F, w * 0.76F, h * 0.76F);
+                break;
+
+            case "tiep-tuc":
+                g.FillPolygon(co, new[] { new PointF(x + w * 0.2F, y), new PointF(x + w, cy), new PointF(x + w * 0.2F, y + h) });
+                break;
+
             case "tongquan":
             {
                 float canh = w * 0.42F;
