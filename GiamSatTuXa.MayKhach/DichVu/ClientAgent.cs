@@ -60,7 +60,11 @@ public sealed class ClientAgent
 
         _runner = new CollectorRunner(collectors, _khoTelemetry);
         _clientTcp = new ClientTcp(_cauHinh, ghepNoi, () => _khoTelemetry.LayBanGhiGui());
-        _clientTcp.XuLyPhanHoi = phanHoi => _canhBao.CapNhatNguong(phanHoi);
+        _clientTcp.XuLyPhanHoi = phanHoi =>
+        {
+            _canhBao.CapNhatNguong(phanHoi);
+            ApDungChuKyGui(phanHoi);
+        };
         _streamManHinh = new ScreenStreamClient(_cauHinh, ct => _chupManHinh.ChupJpegAsync(ct));
 
         TrangThaiHienTai = _cauHinh.DaDuyet
@@ -172,6 +176,21 @@ public sealed class ClientAgent
         _cauHinh.IpAddress = ip.Trim();
         _cauHinh.DataPort = port;
         _cauHinh.ScreenPort = port + 1;
+        _khoCauHinh.Luu(_cauHinh);
+    }
+
+    /// <summary>
+    /// Server có thể đổi "Chu kỳ gửi dữ liệu" trong Cài đặt: ack telemetry mang theo
+    /// giá trị mới nên Client áp dụng ngay cho vòng gửi kế tiếp và lưu lại cục bộ.
+    /// </summary>
+    private void ApDungChuKyGui(ThongDiep phanHoi)
+    {
+        if (phanHoi.ChuKyGuiGiay < 1 || phanHoi.ChuKyGuiGiay == _cauHinh.ChuKyGuiGiay)
+        {
+            return;
+        }
+
+        _cauHinh.ChuKyGuiGiay = phanHoi.ChuKyGuiGiay;
         _khoCauHinh.Luu(_cauHinh);
     }
 

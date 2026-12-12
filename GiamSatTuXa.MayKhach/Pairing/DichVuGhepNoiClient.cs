@@ -52,7 +52,7 @@ public sealed class DichVuGhepNoiClient
             thayDoi = true;
         }
 
-        if (phanHoi.ChuKyGuiGiay >= 5 && phanHoi.ChuKyGuiGiay != cauHinh.ChuKyGuiGiay)
+        if (phanHoi.ChuKyGuiGiay >= 1 && phanHoi.ChuKyGuiGiay != cauHinh.ChuKyGuiGiay)
         {
             cauHinh.ChuKyGuiGiay = phanHoi.ChuKyGuiGiay;
             thayDoi = true;

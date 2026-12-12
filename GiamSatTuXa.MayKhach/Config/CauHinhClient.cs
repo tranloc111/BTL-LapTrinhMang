@@ -19,7 +19,7 @@ public sealed class CauHinhClient
 
     public string MaYeuCau { get; set; } = string.Empty;
 
-    public int ChuKyGuiGiay { get; set; } = 5;
+    public int ChuKyGuiGiay { get; set; } = 1;
 
     public bool DaDuyet =>
         !string.IsNullOrWhiteSpace(DeviceCode) && !string.IsNullOrWhiteSpace(PairingToken);

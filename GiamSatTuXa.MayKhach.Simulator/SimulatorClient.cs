@@ -205,7 +205,7 @@ internal sealed class SimulatorClient
     private void XuLyPhanHoiGhepNoi(ThongDiep phanHoi)
     {
         _maYeuCau = phanHoi.MaYeuCau;
-        if (phanHoi.ChuKyGuiGiay >= 5)
+        if (phanHoi.ChuKyGuiGiay >= 1)
         {
             _chuKyGui = phanHoi.ChuKyGuiGiay;
         }
