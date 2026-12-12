@@ -34,7 +34,8 @@ internal static class KiemThuManHinh
         That(!nghe.Kenh.Reader.TryRead(out _), "Người mới xem phải chờ IDR.");
         phien.Gui(khoa);
         That(nghe.Kenh.Reader.TryRead(out byte[]? doc) && doc.SequenceEqual(khoa), "IDR phải chứa SPS/PPS để bắt đầu giải mã.");
-        for (int i = 0; i < 4; i++) phien.Gui(phuThuoc);
+        // Hàng đợi sâu 16 khung (cho phép UI bận vài chục mili giây): phải tràn mới bỏ hàng.
+        for (int i = 0; i < 17; i++) phien.Gui(phuThuoc);
         That(!nghe.Kenh.Reader.TryRead(out _), "Hàng đợi đầy phải bỏ cả chuỗi tham chiếu.");
         phien.Gui(phuThuoc);
         That(!nghe.Kenh.Reader.TryRead(out _), "Không phát tiếp P-frame sau khi mất khung tham chiếu.");
