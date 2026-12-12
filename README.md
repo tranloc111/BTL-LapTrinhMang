@@ -55,13 +55,34 @@ và giấy phép đi kèm. Server không cần cài FFmpeg. Có thể dùng bả
 `GIAMSATTUXA_FFMPEG` (đường dẫn đầy đủ đến `ffmpeg.exe`).
 
 Màn hình chính được chụp bằng Desktop Duplication, giới hạn 1280×720 và giữ tỷ lệ,
-30 FPS, H.264 khoảng 3,5 Mbit/s. Thử encoder AMD AMF, NVIDIA NVENC, Intel QSV,
+60 FPS, H.264 khoảng 5 Mbit/s. Thử encoder AMD AMF, NVIDIA NVENC, Intel QSV,
 rồi libx264 nếu GPU không hỗ trợ. Quản trị thử giải mã D3D11VA, có đường CPU dự phòng.
 Đây là mục tiêu cấu hình; FPS thực tế phụ thuộc GPU, driver, mạng và số màn hình đang xem.
+Bên xem: xem lớn lấy toàn bộ khung nguồn (đo ~50–60 FPS), mỗi ô lưới giới hạn 15 FPS
+nhưng vẽ đều cả 9 ô; video vẽ bằng GDI StretchBlt vì GDI+ DrawImage đo chậm gấp 3–10
+lần trên máy chuẩn. Hàng đợi decoder tràn thì tự bỏ backlog và đồng bộ lại ở IDR tiếp
+theo ngay trong decoder — không kết nối lại phiên.
 Badge FPS đếm khung thực sự được vẽ. H.264 không lưu video xuống SQLite; khi mất
 stream, giao diện bỏ hình cũ. Client không có FFmpeg dùng JPEG tương thích cũ.
 
 Xem [quyết định về luồng video](docs/decisions/0001-video-h264.md).
+
+### Giám sát màn hình trên Quản trị
+
+Trang mở ở lưới **3 × 3**, có thể đổi thành **2 × 2** hoặc **4 × 4**. Lọc theo nhóm,
+trạng thái và ô tìm kiếm ở thanh trên; dùng nút chuyển trang khi có nhiều thiết bị.
+Mỗi ô hiển thị tên, trạng thái và màn hình thật của thiết bị đang chia sẻ.
+
+Bấm vào một ô để xem lớn trong cùng trang. Thanh trên hiển thị thiết bị, người dùng,
+trạng thái, độ phân giải và thời gian bắt đầu phiên. **Quay lại lưới** giữ bộ lọc và trang
+đang xem. **Toàn màn hình** mở vùng xem trên toàn màn hình máy Quản trị; nhấn **Esc**
+để thoát. Khi xem lớn, lăn chuột để thu/phóng, giữ chuột giữa hoặc Ctrl + chuột trái
+để di chuyển vùng xem; bấm đúp để đặt lại.
+
+**Tạm dừng** giữ ảnh cuối và dừng nhận video, **Tiếp tục** kết nối lại. **Dừng giám sát**
+đóng luồng xem trên máy Quản trị; dùng **Bắt đầu xem/giám sát** để mở lại. Các nút này
+không kết thúc phiên chia sẻ do Agent tạo trên Server và không ảnh hưởng người xem khác.
+Chỉ các ô của trang đang hiển thị mở luồng video; khi xem lớn, các ô còn lại được đóng.
 
 ```powershell
 dotnet run --project GiamSatTuXa.MayKhach
