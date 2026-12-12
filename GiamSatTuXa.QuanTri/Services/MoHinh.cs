@@ -228,7 +228,8 @@ public sealed record MauTaiNguyen(
     double GhiDiaMBs,
     double UploadMbps,
     double DownloadMbps,
-    TimeSpan Uptime);
+    TimeSpan Uptime,
+    double? NhietDo);
 
 public enum TrangThaiPhienManHinh
 {
