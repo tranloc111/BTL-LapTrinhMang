@@ -36,8 +36,8 @@ public sealed record SystemConfiguration(
         "127.0.0.1",
         9100,
         9101,
-        5,
-        5,
+        1,
+        1,
         true,
         true,
         true,
@@ -72,6 +72,9 @@ public sealed class UngDungOptions
 
     public int ScreenPort { get; init; } = 9101;
 
+    /// <summary>Cổng xem màn hình real-time (Quản trị nhận khung đẩy trực tiếp từ Server).</summary>
+    public int ViewPort { get; init; } = 9102;
+
     public string LogDirectory { get; init; } = "nhat-ky";
 }
 
@@ -88,17 +91,43 @@ public static class CauHinhUngDung
         AllowTrailingCommas = true
     };
 
+    /// <summary>Model khớp cấu trúc lồng nhau của appsettings.json.</summary>
+    private sealed class AppSettingsDto
+    {
+        public DatabaseDto? Database { get; set; }
+        public ServerDto? Server { get; set; }
+        public LoggingDto? Logging { get; set; }
+    }
+
+    private sealed class DatabaseDto
+    {
+        public string? Path { get; set; }
+    }
+
+    private sealed class ServerDto
+    {
+        public string? Address { get; set; }
+        public int DataPort { get; set; } = 9100;
+        public int ScreenPort { get; set; } = 9101;
+        public int ViewPort { get; set; } = 9102;
+    }
+
+    private sealed class LoggingDto
+    {
+        public string? Directory { get; set; }
+    }
+
     public static UngDungOptions Doc()
     {
         string goc = TimThuMucGoc();
         string? tep = TimTepCauHinh(goc);
-        UngDungOptions? tuyChon = null;
+        AppSettingsDto? dto = null;
 
         if (tep is not null)
         {
             try
             {
-                tuyChon = JsonSerializer.Deserialize<UngDungOptions>(File.ReadAllText(tep), JsonOptions);
+                dto = JsonSerializer.Deserialize<AppSettingsDto>(File.ReadAllText(tep), JsonOptions);
             }
             catch (IOException)
             {
@@ -108,18 +137,18 @@ public static class CauHinhUngDung
             }
         }
 
-        tuyChon ??= new UngDungOptions();
         string db = Environment.GetEnvironmentVariable("GIAMSATTUXA_DB") is { Length: > 0 } bien
             ? bien
-            : tuyChon.DatabasePath;
+            : dto?.Database?.Path ?? "du-lieu/giamsattuxa.db";
 
         return new UngDungOptions
         {
             DatabasePath = GiaiQuyetDuongDan(goc, db),
-            ServerAddress = tuyChon.ServerAddress,
-            DataPort = tuyChon.DataPort,
-            ScreenPort = tuyChon.ScreenPort,
-            LogDirectory = GiaiQuyetDuongDan(goc, tuyChon.LogDirectory)
+            ServerAddress = dto?.Server?.Address ?? "127.0.0.1",
+            DataPort = dto?.Server?.DataPort ?? 9100,
+            ScreenPort = dto?.Server?.ScreenPort ?? 9101,
+            ViewPort = dto?.Server?.ViewPort ?? 9102,
+            LogDirectory = GiaiQuyetDuongDan(goc, dto?.Logging?.Directory ?? "nhat-ky")
         };
     }
 
