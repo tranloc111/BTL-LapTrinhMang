@@ -6,7 +6,7 @@ using GiamSatTuXa.MayKhach.Config;
 namespace GiamSatTuXa.MayKhach.Networking;
 
 /// <summary>
-/// Cổng màn hình: gửi bắt tay JSON chứa token, sau đó các khung [4 byte độ dài][JPEG].
+/// Cổng màn hình: bắt tay token/codec, sau đó access unit H.264 (JPEG khi thiếu FFmpeg).
 /// Chỉ chạy khi Agent đã được duyệt; tự reconnect khi đứt stream.
 /// </summary>
 public sealed class ScreenStreamClient
@@ -44,16 +44,25 @@ public sealed class ScreenStreamClient
             try
             {
                 using var client = new TcpClient();
+                client.NoDelay = true;
                 await client.ConnectAsync(_cauHinh.IpAddress, _cauHinh.ScreenPort, huyBo).ConfigureAwait(false);
                 using NetworkStream luong = client.GetStream();
 
+                await using NguonVideoManHinh? video = TienTrinhVideo.TimFFmpeg() is null
+                    ? null : await NguonVideoManHinh.MoAsync(huyBo).ConfigureAwait(false);
+
+                var khungManHinh = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
                 var batTay = new ThongDiep
                 {
                     Loai = LoaiThongDiep.ManHinh,
                     Token = _cauHinh.PairingToken,
                     DeviceCode = _cauHinh.DeviceCode,
-                    DoPhanGiai = "1920 x 1080",
-                    NguoiDung = Environment.UserName
+                    DoPhanGiai = $"{khungManHinh.Width} x {khungManHinh.Height}",
+                    NguoiDung = Environment.UserName,
+                    CodecManHinh = video is null ? "jpeg" : H264AnnexB.Codec,
+                    ChieuRongKhung = video?.KichThuoc.Width ?? 0,
+                    ChieuCaoKhung = video?.KichThuoc.Height ?? 0,
+                    KhungHinhGiay = video is null ? 0 : 30
                 };
                 await XuLyGoiTinTcp.GuiJsonAsync(luong, batTay, huyBo).ConfigureAwait(false);
 
@@ -73,8 +82,23 @@ public sealed class ScreenStreamClient
 
                 BaoTrangThai(
                     LoaiTrangThai.DangGiamSatManHinh,
-                    "Đang được giám sát màn hình.");
+                    video is null ? "Đang được giám sát màn hình (JPEG dự phòng)."
+                        : $"Đang được giám sát màn hình (H.264 · {video.BoMaHoa} · 30 FPS).");
                 GiamSat = true;
+
+                if (video is not null)
+                {
+                    await XuLyGoiTinTcp.GuiKhungNhiPhanAsync(luong, video.KhungDau, huyBo).ConfigureAwait(false);
+                    while (!huyBo.IsCancellationRequested && _cauHinh.DaDuyet)
+                    {
+                        byte[] khung = await video.DocKhungAsync().ConfigureAwait(false)
+                            ?? throw new IOException("Bộ mã hóa video đã dừng.");
+                        using var hanGui = CancellationTokenSource.CreateLinkedTokenSource(huyBo);
+                        hanGui.CancelAfter(TimeSpan.FromSeconds(2));
+                        await XuLyGoiTinTcp.GuiKhungNhiPhanAsync(luong, khung, hanGui.Token).ConfigureAwait(false);
+                    }
+                    continue;
+                }
 
                 while (!huyBo.IsCancellationRequested && _cauHinh.DaDuyet)
                 {
@@ -86,7 +110,9 @@ public sealed class ScreenStreamClient
 
                     try
                     {
-                        await Task.Delay(2000, huyBo).ConfigureAwait(false);
+                        // Delay nhỏ (10ms): khung được gửi gần như ngay khi chụp+nén xong
+                        // → ~10-12 khung/giây; đồng thời vẫn nhường luồng khi chụp lỗi.
+                        await Task.Delay(10, huyBo).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {
