@@ -242,6 +242,7 @@ public sealed class TelemetryIngestionService
         duLieu.UploadMbps = KhongAm(duLieu.UploadMbps);
         duLieu.DownloadMbps = KhongAm(duLieu.DownloadMbps);
         duLieu.UptimeSeconds = Math.Max(0, duLieu.UptimeSeconds);
+        duLieu.TemperatureC = NhietDoHopLe(duLieu.TemperatureC);
 
         duLieu.Hardware ??= new HardwareInfo();
         HardwareInfo phanCung = duLieu.Hardware;
@@ -414,6 +415,12 @@ public sealed class TelemetryIngestionService
 
     private static double KhongAm(double giaTri) =>
         double.IsFinite(giaTri) ? Math.Round(Math.Max(0, giaTri), 2) : 0;
+
+    /// <summary>Nhiệt độ chỉ hợp lệ trong khoảng máy tính thực tế; ngoài ra coi như không có cảm biến.</summary>
+    private static double? NhietDoHopLe(double? giaTri) =>
+        giaTri is { } nhietDo && double.IsFinite(nhietDo) && nhietDo >= -40 && nhietDo <= 150
+            ? Math.Round(nhietDo, 1)
+            : null;
 
     private static DateTime ThoiGian(DateTime giaTri)
     {
