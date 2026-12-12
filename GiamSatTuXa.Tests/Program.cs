@@ -29,6 +29,11 @@ internal static class Program
             Chay("Hoạt động: gộp cửa sổ lặp, giữ mốc mới nhất theo máy", () => KiemTraHoatDong(db));
             Chay("Nhật ký hệ thống: lọc theo từ khoá, nhóm và tài khoản", () => KiemTraNhatKy(db));
             Chay("Giao thức: khung độ dài big-endian", KiemTraGiaoThuc);
+            Chay("Màn hình: bỏ ảnh cũ khi Offline hoặc phiên kết thúc", KiemThuManHinh.KiemTraAnhCu);
+            Chay("H.264: tách khung qua pipe và đồng bộ người xem chậm", () =>
+                KiemThuManHinh.KiemTraH264Async().GetAwaiter().GetResult());
+            Chay("Mất kết nối: đóng thường, đóng đột ngột và kết nối lại", () =>
+                KiemThuManHinh.KiemTraNgatKetNoiAsync().GetAwaiter().GetResult());
             Chay("Mật khẩu: PBKDF2 có salt", KiemTraBamMatKhau);
         }
         finally
@@ -377,8 +382,8 @@ internal static class Program
         var goi = new ThongDiep { Loai = LoaiThongDiep.ThongSo, ThanhCong = true, ThongBao = "ok" };
         XuLyGoiTinTcp.GuiJsonAsync(boDem, goi).GetAwaiter().GetResult();
         byte[] mang = boDem.ToArray();
-        That(mang[0] == 0 && mang[1] == 0 && mang[2] == 0, "4 byte đầu phải là độ dài big-endian.");
-        That(BitConverter.IsLittleEndian ? mang[3] > 0 : mang[2] > 0, "Độ dài payload phải lớn hơn 0.");
+        int doDai = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(mang.AsSpan(0, 4));
+        That(doDai > 0 && doDai == mang.Length - 4, "4 byte đầu phải chứa đúng độ dài payload big-endian.");
 
         boDem.Position = 0;
         ThongDiep? doc = XuLyGoiTinTcp.NhanJsonAsync<ThongDiep>(boDem).GetAwaiter().GetResult();

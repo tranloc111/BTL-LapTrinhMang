@@ -11,6 +11,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
     <ProjectReference Include="..\GiamSatTuXa.DungChung\GiamSatTuXa.DungChung.csproj" />
+    <ProjectReference Include="..\GiamSatTuXa.MayChu\GiamSatTuXa.MayChu.csproj" />
   </ItemGroup>
 
 </Project>
