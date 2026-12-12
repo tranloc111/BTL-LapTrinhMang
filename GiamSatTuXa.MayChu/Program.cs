@@ -45,8 +45,9 @@ internal static class Program
         };
 
         Console.WriteLine("NetMonitorPro Server (GiamSatTuXa.MayChu). Nhấn Ctrl+C để dừng.");
-        Console.WriteLine($"Cấu hình: {tuyChon.ServerAddress}:{tuyChon.DataPort} (data), " +
-                          $"{tuyChon.ServerAddress}:{tuyChon.ScreenPort} (screen)");
+        Console.WriteLine($"Lắng nghe: 0.0.0.0:{tuyChon.DataPort} (data), " +
+                          $"0.0.0.0:{tuyChon.ScreenPort} (screen) — mọi giao diện mạng; " +
+                          $"máy khách dùng IP LAN của máy chủ.");
         Console.WriteLine($"CSDL: {tuyChon.DatabasePath}");
         Console.WriteLine();
 

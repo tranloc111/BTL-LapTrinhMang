@@ -29,12 +29,28 @@ public sealed class QuanLyLuuTru
     {
         DateTime nguong = DateTime.Now.AddMinutes(-Math.Clamp(cauHinh.OfflineMinutes, 1, 1440));
         IReadOnlyList<string> ds = _kho.ThietBi.MarkOffline(nguong);
+
+        // Thiết bị vừa/đã Offline thì không còn stream màn hình: đóng mọi phiên "đang
+        // chia sẻ" còn treo để Quản trị không hiển thị nhầm máy đã mất kết nối.
+        _kho.GiamSat.EndSharingSessionsOfOfflineDevices();
+
         if (ds.Count > 0)
         {
             _xuLy.TaoCanhBaoOffline(ds, DateTime.Now);
         }
 
         return ds;
+    }
+
+    public bool GhiNgatKetNoi(string maThietBi)
+    {
+        if (!_kho.ThietBi.MarkDisconnected(maThietBi))
+        {
+            return false;
+        }
+
+        _xuLy.TaoCanhBaoOffline(new[] { maThietBi }, DateTime.Now);
+        return true;
     }
 
     public DashboardStatistics GhiAnhTrangThai()

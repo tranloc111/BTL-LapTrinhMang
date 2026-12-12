@@ -74,6 +74,7 @@ public sealed class DichVuThuThap
                 Loai = LoaiThongDiep.PhanHoi,
                 ThanhCong = ketQua.Accepted,
                 DeviceCode = maThietBi,
+                ChuKyGuiGiay = Math.Clamp(cauHinh.ClientSendIntervalSeconds, 1, 3600),
                 NguongCpu = cauHinh.CpuThreshold,
                 NguongRam = cauHinh.RamThreshold,
                 NguongDisk = cauHinh.DiskThreshold,
