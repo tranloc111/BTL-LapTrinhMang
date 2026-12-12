@@ -4,13 +4,14 @@ using GiamSatTuXa.DungChung.MoHinh;
 
 namespace GiamSatTuXa.MayKhach.Collectors;
 
-/// <summary>CPU, RAM, ổ đĩa, mạng và uptime. Chạy theo chu kỳ riêng 2 giây.</summary>
-public sealed class ResourceCollector : ITelemetryCollector
+/// <summary>CPU, RAM, ổ đĩa, mạng, nhiệt độ và uptime. Chạy theo chu kỳ riêng 2 giây.</summary>
+public sealed class ResourceCollector : ITelemetryCollector, IDisutableBoSung, IDisposable
 {
     private readonly PerformanceCounter? _cpu;
     private readonly PerformanceCounter? _ramConLai;
     private readonly Dictionary<string, (long Sent, long Received, DateTime At)> _truoc = new(StringComparer.Ordinal);
     private readonly DateTime _batDau = DateTime.Now;
+    private readonly BoDocNhietDo _nhietDo = new();
 
     public ResourceCollector()
     {
@@ -37,6 +38,7 @@ public sealed class ResourceCollector : ITelemetryCollector
         double ram = DocRam();
         double disk = DocDisk();
         (double upload, double download) = DocMang();
+        double? nhietDo = _nhietDo.Doc();
 
         capNhat(data =>
         {
@@ -45,10 +47,20 @@ public sealed class ResourceCollector : ITelemetryCollector
             data.DiskPercent = disk;
             data.UploadMbps = upload;
             data.DownloadMbps = download;
+            data.TemperatureC = nhietDo;
             data.UptimeSeconds = Math.Max(0, (long)(DateTime.Now - _batDau).TotalSeconds);
         });
 
         return Task.CompletedTask;
+    }
+
+    public void Dung() => Dispose();
+
+    public void Dispose()
+    {
+        _cpu?.Dispose();
+        _ramConLai?.Dispose();
+        _nhietDo.Dispose();
     }
 
     private double DocCpu()
