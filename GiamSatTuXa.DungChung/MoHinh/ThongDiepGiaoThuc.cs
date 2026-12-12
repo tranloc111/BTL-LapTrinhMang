@@ -9,6 +9,15 @@ public static class LoaiThongDiep
     public const string PhanHoi = "phan-hoi";
     public const string LenhDieuKhien = "lenh-dieu-khien";
     public const string ManHinh = "man-hinh";
+
+    /// <summary>Bắt tay của Quản trị khi mở phiên xem màn hình (cổng xem).</summary>
+    public const string XemManHinh = "xem-man-hinh";
+
+    /// <summary>Bắt tay của Quản trị đăng ký nhận sự kiện dữ liệu trực tiếp (cổng xem).</summary>
+    public const string TheoDoiDuLieu = "theo-doi-du-lieu";
+
+    /// <summary>Server đẩy sự kiện "vừa ghi xong telemetry" cho các phiên theo dõi trực tiếp.</summary>
+    public const string CapNhatDuLieu = "cap-nhat-du-lieu";
 }
 
 /// <summary>Thông tin nhận dạng Client gửi khi xin ghép nối.</summary>
@@ -49,7 +58,8 @@ public sealed class ThongDiep
 
     public string? TrangThai { get; set; }
 
-    public int ChuKyGuiGiay { get; set; } = 5;
+    /// <summary>Chu kỳ gửi do Server áp xuống; 0 = Client giữ nguyên cấu hình hiện tại.</summary>
+    public int ChuKyGuiGiay { get; set; }
 
     public double NguongCpu { get; set; } = 90;
 
@@ -66,4 +76,13 @@ public sealed class ThongDiep
     public string? DoPhanGiai { get; set; }
 
     public string? NguoiDung { get; set; }
+
+    /// <summary>h264-annexb hoặc jpeg; bỏ trống để tương thích Client JPEG cũ.</summary>
+    public string? CodecManHinh { get; set; }
+
+    public int ChieuRongKhung { get; set; }
+
+    public int ChieuCaoKhung { get; set; }
+
+    public int KhungHinhGiay { get; set; }
 }
