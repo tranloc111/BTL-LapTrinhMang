@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS resource_samples (
     disk_write_mbps REAL NOT NULL DEFAULT 0,
     upload_mbps    REAL NOT NULL DEFAULT 0,
     download_mbps  REAL NOT NULL DEFAULT 0,
-    uptime_seconds INTEGER NOT NULL DEFAULT 0
+    uptime_seconds INTEGER NOT NULL DEFAULT 0,
+    temperature_c  REAL NULL
 );
 
 CREATE INDEX IF NOT EXISTS ix_resource_device_time ON resource_samples(device_code, recorded_at DESC);
