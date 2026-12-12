@@ -22,7 +22,48 @@ public static class KhoiTaoCsdl
             lenh.ExecuteNonQuery();
         }
 
+        ChayMigration(database);
         GieoDuLieu(database);
+    }
+
+    /// <summary>
+    /// Thêm cột mới vào bảng đã tồn tại. CREATE TABLE IF NOT EXISTS không đụng tới
+    /// bảng cũ nên schema mới phải được áp riêng, có kiểm tra để chạy nhiều lần an toàn.
+    /// </summary>
+    private static void ChayMigration(SqliteDatabase database)
+    {
+        (string Bang, string Cot)[] canThem =
+        {
+            ("resource_samples", "temperature_c")
+        };
+
+        using Microsoft.Data.Sqlite.SqliteConnection ketNoi = database.MoKetNoi();
+        foreach ((string bang, string cot) in canThem)
+        {
+            bool daCo = false;
+            using (var kiemTra = ketNoi.CreateCommand())
+            {
+                kiemTra.CommandText = $"PRAGMA table_info({bang});";
+                using Microsoft.Data.Sqlite.SqliteDataReader doc = kiemTra.ExecuteReader();
+                while (doc.Read())
+                {
+                    if (string.Equals(SqliteData.Chuoi(doc["name"]), cot, StringComparison.OrdinalIgnoreCase))
+                    {
+                        daCo = true;
+                        break;
+                    }
+                }
+            }
+
+            if (daCo)
+            {
+                continue;
+            }
+
+            using var lenh = ketNoi.CreateCommand();
+            lenh.CommandText = $"ALTER TABLE {bang} ADD COLUMN {cot} REAL NULL;";
+            lenh.ExecuteNonQuery();
+        }
     }
 
     public static void GieoDuLieu(SqliteDatabase database)
