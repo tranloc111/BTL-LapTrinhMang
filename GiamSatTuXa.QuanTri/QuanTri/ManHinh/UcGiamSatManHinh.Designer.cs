@@ -6,118 +6,142 @@ namespace GiamSatTuXa.QuanTri.ManHinh
 {
     partial class UcGiamSatManHinh
     {
-        /// <summary>Khung tĩnh; danh sách, frame màn hình, phiên và sự kiện dựng trong UcGiamSatManHinh.cs.</summary>
         private void InitializeComponent()
         {
             layoutGoc = new TableLayoutPanel();
-            thanhCongCu = new FlowLayoutPanel();
-            bangThietBi = new DataGridView();
-            layoutNoiDung = new TableLayoutPanel();
+            thanhCongCu = new TableLayoutPanel();
+            thanhBoLoc = new FlowLayoutPanel();
+            thanhTacVu = new FlowLayoutPanel();
+            thanhChiTiet = new TableLayoutPanel();
+            thongTinPhien = new FlowLayoutPanel();
             panelManHinh = new Panel();
-            layoutThongTin = new TableLayoutPanel();
-            SuspendLayout();
+            luoiManHinh = new TableLayoutPanel();
+            thanhTrangThai = new TableLayoutPanel();
+            thongTinTrangThai = new FlowLayoutPanel();
+            tacVuTrangThai = new FlowLayoutPanel();
             layoutGoc.SuspendLayout();
-            layoutNoiDung.SuspendLayout();
-            // 
-            // layoutGoc
-            // 
-            layoutGoc.ColumnCount = 2;
-            layoutGoc.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 330F));
+            thanhCongCu.SuspendLayout();
+            thanhChiTiet.SuspendLayout();
+            thanhTrangThai.SuspendLayout();
+            SuspendLayout();
+
+            layoutGoc.ColumnCount = 1;
             layoutGoc.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            layoutGoc.RowCount = 4;
+            layoutGoc.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+            layoutGoc.RowStyles.Add(new RowStyle(SizeType.Absolute, 0F));
+            layoutGoc.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            layoutGoc.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
             layoutGoc.Controls.Add(thanhCongCu, 0, 0);
-            layoutGoc.Controls.Add(bangThietBi, 0, 1);
-            layoutGoc.Controls.Add(layoutNoiDung, 1, 1);
+            layoutGoc.Controls.Add(thanhChiTiet, 0, 1);
+            layoutGoc.Controls.Add(panelManHinh, 0, 2);
+            layoutGoc.Controls.Add(thanhTrangThai, 0, 3);
             layoutGoc.Dock = DockStyle.Fill;
-            layoutGoc.Location = new Point(0, 0);
             layoutGoc.Margin = new Padding(0);
             layoutGoc.Name = "layoutGoc";
-            layoutGoc.RowCount = 2;
-            layoutGoc.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layoutGoc.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            layoutGoc.Size = new Size(752, 394);
-            layoutGoc.SetColumnSpan(thanhCongCu, 2);
-            // 
-            // thanhCongCu
-            // 
-            thanhCongCu.AutoSize = true;
+
+            thanhCongCu.ColumnCount = 2;
+            thanhCongCu.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            thanhCongCu.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            thanhCongCu.RowCount = 1;
+            thanhCongCu.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            thanhCongCu.Controls.Add(thanhBoLoc, 0, 0);
+            thanhCongCu.Controls.Add(thanhTacVu, 1, 0);
+            thanhCongCu.AutoSize = false;
             thanhCongCu.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            thanhCongCu.BackColor = UiTheme.NenPhu;
             thanhCongCu.Dock = DockStyle.Fill;
-            thanhCongCu.FlowDirection = FlowDirection.LeftToRight;
-            thanhCongCu.Location = new Point(0, 0);
-            thanhCongCu.Margin = new Padding(0, 0, 0, 12);
-            thanhCongCu.Name = "thanhCongCu";
-            thanhCongCu.Size = new Size(752, 44);
-            thanhCongCu.WrapContents = true;
-            // 
-            // bangThietBi
-            // 
-            bangThietBi.Dock = DockStyle.Fill;
-            bangThietBi.Location = new Point(0, 56);
-            bangThietBi.Margin = new Padding(0, 0, 12, 0);
-            bangThietBi.Name = "bangThietBi";
-            bangThietBi.Size = new Size(318, 338);
-            // 
-            // layoutNoiDung
-            // 
-            layoutNoiDung.ColumnCount = 1;
-            layoutNoiDung.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            layoutNoiDung.Controls.Add(panelManHinh, 0, 0);
-            layoutNoiDung.Controls.Add(layoutThongTin, 0, 1);
-            layoutNoiDung.Dock = DockStyle.Fill;
-            layoutNoiDung.Location = new Point(342, 56);
-            layoutNoiDung.Margin = new Padding(0);
-            layoutNoiDung.Name = "layoutNoiDung";
-            layoutNoiDung.RowCount = 2;
-            layoutNoiDung.RowStyles.Add(new RowStyle(SizeType.Percent, 68F));
-            layoutNoiDung.RowStyles.Add(new RowStyle(SizeType.Absolute, 200F));
-            layoutNoiDung.Size = new Size(410, 338);
-            // 
-            // panelManHinh
-            // 
-            panelManHinh.BackColor = UiTheme.Mau("#0F172A");
+            thanhCongCu.BackColor = UiTheme.NenChinh;
+            thanhCongCu.Padding = new Padding(10, 8, 10, 8);
+            thanhCongCu.Margin = new Padding(0, 0, 0, 10);
+
+            thanhBoLoc.AutoSize = false;
+            thanhBoLoc.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            thanhBoLoc.Dock = DockStyle.Fill;
+            thanhBoLoc.Margin = new Padding(0);
+            thanhBoLoc.WrapContents = true;
+            thanhTacVu.AutoSize = true;
+            thanhTacVu.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            thanhTacVu.Anchor = AnchorStyles.Right | AnchorStyles.Top;
+            thanhTacVu.Margin = new Padding(0);
+            thanhTacVu.WrapContents = false;
+
+            thanhChiTiet.ColumnCount = 2;
+            thanhChiTiet.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            thanhChiTiet.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            thanhChiTiet.RowCount = 1;
+            thanhChiTiet.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            thanhChiTiet.Controls.Add(thongTinPhien, 0, 0);
+            thanhChiTiet.AutoSize = false;
+            thanhChiTiet.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            thanhChiTiet.Dock = DockStyle.Fill;
+            thanhChiTiet.BackColor = UiTheme.NenChinh;
+            thanhChiTiet.Padding = new Padding(10, 8, 10, 8);
+            thanhChiTiet.Margin = new Padding(0, 0, 0, 8);
+            thanhChiTiet.Visible = false;
+            thongTinPhien.AutoSize = false;
+            thongTinPhien.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            thongTinPhien.Dock = DockStyle.Fill;
+            thongTinPhien.Margin = new Padding(0);
+            thongTinPhien.WrapContents = true;
+
             panelManHinh.Dock = DockStyle.Fill;
-            panelManHinh.Location = new Point(0, 0);
-            panelManHinh.Margin = new Padding(0, 0, 0, 10);
-            panelManHinh.Name = "panelManHinh";
-            panelManHinh.Size = new Size(410, 220);
-            // 
-            // layoutThongTin
-            // 
-            layoutThongTin.BackColor = UiTheme.NenChinh;
-            layoutThongTin.ColumnCount = 2;
-            layoutThongTin.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150F));
-            layoutThongTin.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            layoutThongTin.Dock = DockStyle.Fill;
-            layoutThongTin.Location = new Point(0, 230);
-            layoutThongTin.Margin = new Padding(0);
-            layoutThongTin.Name = "layoutThongTin";
-            layoutThongTin.Padding = new Padding(14, 10, 14, 10);
-            layoutThongTin.RowCount = 6;
-            layoutThongTin.RowStyles.Add(new RowStyle(SizeType.Percent, 16.67F));
-            layoutThongTin.RowStyles.Add(new RowStyle(SizeType.Percent, 16.67F));
-            layoutThongTin.RowStyles.Add(new RowStyle(SizeType.Percent, 16.66F));
-            layoutThongTin.RowStyles.Add(new RowStyle(SizeType.Percent, 16.67F));
-            layoutThongTin.RowStyles.Add(new RowStyle(SizeType.Percent, 16.67F));
-            layoutThongTin.RowStyles.Add(new RowStyle(SizeType.Percent, 16.66F));
-            layoutThongTin.Size = new Size(410, 108);
-            // 
-            // UcGiamSatManHinh
-            // 
+            panelManHinh.Margin = new Padding(0);
+            panelManHinh.BackColor = UiTheme.NenPhu;
+            panelManHinh.Controls.Add(luoiManHinh);
+            luoiManHinh.Dock = DockStyle.Fill;
+            luoiManHinh.Margin = new Padding(0);
+            luoiManHinh.BackColor = UiTheme.NenPhu;
+
+            thanhTrangThai.ColumnCount = 2;
+            thanhTrangThai.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            thanhTrangThai.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            thanhTrangThai.RowCount = 1;
+            thanhTrangThai.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            thanhTrangThai.Controls.Add(thongTinTrangThai, 0, 0);
+            thanhTrangThai.Controls.Add(tacVuTrangThai, 1, 0);
+            thanhTrangThai.AutoSize = false;
+            thanhTrangThai.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            thanhTrangThai.Dock = DockStyle.Fill;
+            thanhTrangThai.BackColor = UiTheme.XanhNhat;
+            thanhTrangThai.Padding = new Padding(10, 6, 10, 6);
+            thanhTrangThai.Margin = new Padding(0, 10, 0, 0);
+            thongTinTrangThai.AutoSize = false;
+            thongTinTrangThai.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            thongTinTrangThai.Dock = DockStyle.Fill;
+            thongTinTrangThai.Margin = new Padding(0);
+            thongTinTrangThai.WrapContents = true;
+            tacVuTrangThai.AutoSize = true;
+            tacVuTrangThai.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            tacVuTrangThai.Anchor = AnchorStyles.Right | AnchorStyles.Top;
+            tacVuTrangThai.Margin = new Padding(0);
+            tacVuTrangThai.WrapContents = false;
+
             VungNoiDung.Controls.Add(layoutGoc);
             Name = "UcGiamSatManHinh";
-            Size = new Size(800, 500);
-            layoutThongTin.ResumeLayout(false);
-            layoutNoiDung.ResumeLayout(false);
+            Size = new Size(1100, 720);
             layoutGoc.ResumeLayout(false);
+            layoutGoc.PerformLayout();
+            thanhCongCu.ResumeLayout(false);
+            thanhCongCu.PerformLayout();
+            thanhChiTiet.ResumeLayout(false);
+            thanhChiTiet.PerformLayout();
+            thanhTrangThai.ResumeLayout(false);
+            thanhTrangThai.PerformLayout();
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
             ResumeLayout(false);
         }
 
         private TableLayoutPanel layoutGoc = null!;
-        private FlowLayoutPanel thanhCongCu = null!;
-        private DataGridView bangThietBi = null!;
-        private TableLayoutPanel layoutNoiDung = null!;
+        private TableLayoutPanel thanhCongCu = null!;
+        private FlowLayoutPanel thanhBoLoc = null!;
+        private FlowLayoutPanel thanhTacVu = null!;
+        private TableLayoutPanel thanhChiTiet = null!;
+        private FlowLayoutPanel thongTinPhien = null!;
         private Panel panelManHinh = null!;
-        private TableLayoutPanel layoutThongTin = null!;
+        private TableLayoutPanel luoiManHinh = null!;
+        private TableLayoutPanel thanhTrangThai = null!;
+        private FlowLayoutPanel thongTinTrangThai = null!;
+        private FlowLayoutPanel tacVuTrangThai = null!;
     }
 }
