@@ -572,6 +572,11 @@ public sealed class MayChuTcp
         {
             // Socket đã bị đóng bởi thao tác hủy — không phải lỗi.
         }
+        catch (OperationCanceledException)
+        {
+            // Quá 2 giây không gửi xong (người xem không đọc) hoặc phiên bị hủy:
+            // đóng phiên xem này; người xem tự kết nối lại, Server không bị ảnh hưởng.
+        }
         finally
         {
             phienPhat.HuyDangKy(nghe);
