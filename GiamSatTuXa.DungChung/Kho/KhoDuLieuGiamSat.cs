@@ -21,8 +21,9 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
         using var lenh = ketNoi.CreateCommand();
         lenh.CommandText = """
             INSERT INTO resource_samples(device_code, recorded_at, cpu, ram, disk, disk_read_mbps,
-                                         disk_write_mbps, upload_mbps, download_mbps, uptime_seconds)
-            VALUES ($device, $at, $cpu, $ram, $disk, $read, $write, $upload, $download, $uptime);
+                                         disk_write_mbps, upload_mbps, download_mbps, uptime_seconds,
+                                         temperature_c)
+            VALUES ($device, $at, $cpu, $ram, $disk, $read, $write, $upload, $download, $uptime, $temp);
             """;
         lenh.Parameters.AddWithValue("$device", deviceCode);
         lenh.Parameters.AddWithValue("$at", SqliteData.Iso(data.SentAt == default ? DateTime.Now : data.SentAt));
@@ -34,6 +35,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
         lenh.Parameters.AddWithValue("$upload", data.UploadMbps);
         lenh.Parameters.AddWithValue("$download", data.DownloadMbps);
         lenh.Parameters.AddWithValue("$uptime", data.UptimeSeconds);
+        lenh.Parameters.AddWithValue("$temp", data.TemperatureC is { } nhietDo ? nhietDo : DBNull.Value);
         lenh.ExecuteNonQuery();
     }
 
@@ -44,7 +46,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
         using var lenh = ketNoi.CreateCommand();
         lenh.CommandText = """
             SELECT recorded_at, device_code, cpu, ram, disk, disk_read_mbps, disk_write_mbps,
-                   upload_mbps, download_mbps, uptime_seconds
+                   upload_mbps, download_mbps, uptime_seconds, temperature_c
             FROM resource_samples ORDER BY id DESC LIMIT $limit;
             """;
         lenh.Parameters.AddWithValue("$limit", Math.Clamp(count, 1, 5000));
@@ -71,7 +73,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
         using var lenh = ketNoi.CreateCommand();
         lenh.CommandText = """
             SELECT r.recorded_at, r.device_code, r.cpu, r.ram, r.disk, r.disk_read_mbps, r.disk_write_mbps,
-                   r.upload_mbps, r.download_mbps, r.uptime_seconds
+                   r.upload_mbps, r.download_mbps, r.uptime_seconds, r.temperature_c
             FROM resource_samples r
             JOIN devices d ON d.code = r.device_code
             WHERE r.recorded_at >= $from AND r.recorded_at <= $to
@@ -1424,5 +1426,10 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
         SqliteData.SoThuc(doc.GetValue(6)),
         SqliteData.SoThuc(doc.GetValue(7)),
         SqliteData.SoThuc(doc.GetValue(8)),
-        SqliteData.SoNguyenDai(doc.GetValue(9)));
+        SqliteData.SoNguyenDai(doc.GetValue(9)),
+        DocNhietDo(doc, 10));
+
+    /// <summary>Cột temperature_c nullable: NULL nghĩa là máy không có cảm biến.</summary>
+    private static double? DocNhietDo(SqliteDataReader doc, int chiSo) =>
+        doc.IsDBNull(chiSo) ? null : SqliteData.SoThuc(doc.GetValue(chiSo));
 }
