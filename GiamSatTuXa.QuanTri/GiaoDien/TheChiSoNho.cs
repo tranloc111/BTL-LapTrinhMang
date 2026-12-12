@@ -2,7 +2,7 @@ namespace GiamSatTuXa.QuanTri.GiaoDien;
 
 /// <summary>
 /// Thẻ thông số tài nguyên dạng compact: tiêu đề, giá trị lớn và dòng phụ.
-/// Dùng cho lưới 4x2 trên màn hình giám sát tài nguyên (cao chừng 75 logic).
+/// Dùng cho các dải KPI ở màn Báo cáo / Lịch sử gõ phím.
 /// </summary>
 public sealed class TheChiSoNho : BoGocPanel
 {
