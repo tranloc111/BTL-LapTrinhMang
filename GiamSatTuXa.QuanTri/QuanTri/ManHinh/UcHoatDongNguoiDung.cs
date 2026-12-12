@@ -7,7 +7,7 @@ namespace GiamSatTuXa.QuanTri.ManHinh;
 /// Hoạt động người dùng: mỗi máy đang mở ứng dụng/cửa sổ nào, kèm dòng thời gian
 /// các cửa sổ gần nhất. Chỉ đọc tên tiến trình và tiêu đề cửa sổ, không đọc nội dung.
 /// </summary>
-public partial class UcHoatDongNguoiDung : UcTrangCoBan, ITimKiemNhanh
+public partial class UcHoatDongNguoiDung : UcTrangCoBan, ITimKiemNhanh, ICapNhatTrucTiep
 {
     private const int SoDongChiTietToiDa = 2000;
 
@@ -89,7 +89,7 @@ public partial class UcHoatDongNguoiDung : UcTrangCoBan, ITimKiemNhanh
     private readonly TextBox _txtTuKhoa = new();
     private readonly Button _btnLamMoi = UiTheme.TaoNutPhu("Làm mới");
     private readonly Label _lblDem = new();
-    private readonly System.Windows.Forms.Timer _dongHo = new() { Interval = 20000 };
+    private readonly System.Windows.Forms.Timer _dongHo = new() { Interval = 5000 };
 
     private readonly PhienNguoiDung? _phien;
     private IReadOnlyList<HoatDongNguoiDung> _tatCa = Array.Empty<HoatDongNguoiDung>();
@@ -97,6 +97,7 @@ public partial class UcHoatDongNguoiDung : UcTrangCoBan, ITimKiemNhanh
     private HoatDongNguoiDung? _dangChon;
     private bool _dangTai;
     private bool _daGhiNhatKy;
+    private DateTime _lanTaiTrucTiep = DateTime.MinValue;
 
     public UcHoatDongNguoiDung()
         : this(null)
@@ -259,6 +260,24 @@ public partial class UcHoatDongNguoiDung : UcTrangCoBan, ITimKiemNhanh
 
         int dangHoatDong = _tatCa.Count(LaDangHoatDong);
         _lblDem.Text = $"{_tatCa.Count:N0} máy · {dangHoatDong:N0} hoạt động";
+    }
+
+    /// <summary>Server báo vừa ghi dữ liệu mới: làm mới danh sách, giữ dòng đang chọn.</summary>
+    public void KhiCoDuLieuMoi()
+    {
+        if (!Visible || IsDisposed)
+        {
+            return;
+        }
+
+        DateTime bayGio = DateTime.UtcNow;
+        if (bayGio - _lanTaiTrucTiep < TimeSpan.FromSeconds(1))
+        {
+            return;
+        }
+
+        _lanTaiTrucTiep = bayGio;
+        TaiLai(giuChon: true);
     }
 
     private void NapBoLocNguoiDung()

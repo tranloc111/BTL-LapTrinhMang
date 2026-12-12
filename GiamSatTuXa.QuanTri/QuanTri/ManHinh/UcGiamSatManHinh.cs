@@ -7,7 +7,7 @@ namespace GiamSatTuXa.QuanTri.ManHinh;
 /// Giám sát màn hình: danh sách thiết bị Online, frame màn hình giả lập (đơn hoặc lưới),
 /// thông tin phiên và các thao tác mở/kết thúc phiên. Chỉ quan sát, không điều khiển từ xa.
 /// </summary>
-public partial class UcGiamSatManHinh : UcTrangCoBan
+public partial class UcGiamSatManHinh : UcTrangCoBan, ICapNhatTrucTiep
 {
     private readonly PhienNguoiDung _phien;
     private readonly ComboBox _cboCheDo = new() { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -17,10 +17,15 @@ public partial class UcGiamSatManHinh : UcTrangCoBan
     private readonly Label _lblDem = new();
     private readonly Label _lblKetQua = new();
     private readonly Dictionary<string, Label> _giaTri = new(StringComparer.Ordinal);
+    private readonly System.Windows.Forms.Timer _timerDongBo = new();
     private IReadOnlyList<ThietBiChiTiet> _thietBi = Array.Empty<ThietBiChiTiet>();
     private IReadOnlyList<PhienXemManHinh> _cacPhien = Array.Empty<PhienXemManHinh>();
     private PhienXemManHinh? _phienDangChon;
     private string _maThietBiDangChon = string.Empty;
+    private string _chuKyDuLieu = string.Empty;
+    private string _chuKyKhung = string.Empty;
+    private DateTime _lanTaiTrucTiep = DateTime.MinValue;
+    private bool _dangDungBang;
 
     public UcGiamSatManHinh(PhienNguoiDung phien)
         : base(
@@ -31,6 +36,28 @@ public partial class UcGiamSatManHinh : UcTrangCoBan
 
         InitializeComponent();
         TaoDieuKhien();
+
+        // Dự phòng cả sự kiện cuối bị gộp nhịp hoặc kênh đẩy tạm mất.
+        _timerDongBo.Interval = 1000;
+        _timerDongBo.Tick += (_, _) =>
+        {
+            if (Visible && !IsDisposed)
+            {
+                TaiLai();
+            }
+        };
+        _timerDongBo.Start();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _timerDongBo.Stop();
+            _timerDongBo.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     protected override void OnLoad(EventArgs e)
@@ -150,49 +177,122 @@ public partial class UcGiamSatManHinh : UcTrangCoBan
         _thietBi = KhoDichVu.GiamSat.LayChiTietThietBi();
         _cacPhien = KhoDichVu.GiamSat.LayPhienXemManHinh();
 
-        _phienDangChon ??= _cacPhien.FirstOrDefault(p => p.TrangThai == TrangThaiPhienManHinh.DangChiaSe);
-        if (_phienDangChon is not null && _maThietBiDangChon.Length == 0)
+        string chuKy = TaoChuKyDuLieu();
+        bool thayDoi = !string.Equals(chuKy, _chuKyDuLieu, StringComparison.Ordinal);
+        _chuKyDuLieu = chuKy;
+
+        if (thayDoi)
         {
-            _maThietBiDangChon = _phienDangChon.MaThietBi;
+            DungBangThietBi();
+            CapNhatPhienDangChon();
+            CapNhatThongTin();
+            HienThiManHinh();
         }
 
+        CapNhatDongDem();
+    }
+
+    /// <summary>
+    /// Server báo vừa có dữ liệu mới hoặc thiết bị vừa chuyển Offline: làm mới danh sách
+    /// và trạng thái phiên ngay, giới hạn 1 giây/lần để không dựng lại UI liên tục.
+    /// </summary>
+    public void KhiCoDuLieuMoi()
+    {
+        if (!Visible || IsDisposed)
+        {
+            return;
+        }
+
+        DateTime bayGio = DateTime.UtcNow;
+        if (bayGio - _lanTaiTrucTiep < TimeSpan.FromSeconds(1))
+        {
+            return;
+        }
+
+        _lanTaiTrucTiep = bayGio;
+        TaiLai();
+    }
+
+    private string TaoChuKyDuLieu()
+    {
+        string thietBi = string.Join(
+            ";",
+            _thietBi.OrderBy(t => t.Ma, StringComparer.Ordinal)
+                .Select(t => $"{t.Ma}|{t.TenHienThi}|{t.TrangThai}|{t.NguoiDungWindows}"));
+        string phien = string.Join(
+            ";",
+            _cacPhien.OrderBy(p => p.Ma, StringComparer.Ordinal)
+                .Select(p => $"{p.Ma}|{p.MaThietBi}|{p.TrangThai}|{p.TenNguoiDung}|{p.DoPhanGiai}|{p.ThoiDiemKetThuc:O}"));
+        return thietBi + "#" + phien;
+    }
+
+    /// <summary>Phiên chỉ thực sự xem được khi đang chia sẻ và thiết bị còn kết nối.</summary>
+    private bool PhienDangHoatDong(PhienXemManHinh phien) =>
+        phien.TrangThai == TrangThaiPhienManHinh.DangChiaSe
+        && _thietBi.Any(t => t.Ma == phien.MaThietBi && t.TrangThai != TrangThaiThietBi.Offline);
+
+    private void CapNhatPhienDangChon()
+    {
+        string? maPhienCu = _phienDangChon?.Ma;
+        _phienDangChon = _cacPhien.FirstOrDefault(p =>
+            p.MaThietBi == _maThietBiDangChon && PhienDangHoatDong(p));
+        // Giữ thông báo kết thúc của máy đang chọn, không giữ người dùng máy Offline.
+        _phienDangChon ??= _cacPhien.FirstOrDefault(p =>
+            p.Ma == maPhienCu && p.MaThietBi == _maThietBiDangChon);
+    }
+
+    private void DungBangThietBi()
+    {
         string maGiuc = _maThietBiDangChon;
+        _dangDungBang = true;
         bangThietBi.SuspendLayout();
-        bangThietBi.Rows.Clear();
-        foreach (ThietBiChiTiet thietBi in _thietBi)
+        try
         {
-            int chiSo = bangThietBi.Rows.Add(thietBi.TenHienThi, thietBi.NguoiDungWindows, Services.MoTa.TenTrangThai(thietBi.TrangThai));
-            bangThietBi.Rows[chiSo].Tag = thietBi;
-            bangThietBi.Rows[chiSo].Height = Math.Max(LogicalToDeviceUnits(28), bangThietBi.Font.Height + LogicalToDeviceUnits(8));
-            if (thietBi.Ma == maGiuc)
+            bangThietBi.Rows.Clear();
+            // Chỉ liệt kê máy đang kết nối để không giữ người dùng của phiên cũ.
+            foreach (ThietBiChiTiet thietBi in _thietBi.Where(t => t.TrangThai != TrangThaiThietBi.Offline))
             {
-                bangThietBi.Rows[chiSo].Selected = true;
+                int chiSo = bangThietBi.Rows.Add(
+                    thietBi.TenHienThi,
+                    thietBi.NguoiDungWindows,
+                    Services.MoTa.TenTrangThai(thietBi.TrangThai));
+                bangThietBi.Rows[chiSo].Tag = thietBi;
+                bangThietBi.Rows[chiSo].Height = Math.Max(
+                    LogicalToDeviceUnits(28),
+                    bangThietBi.Font.Height + LogicalToDeviceUnits(8));
             }
-        }
-        bangThietBi.ResumeLayout();
-        bangThietBi.ClearSelection();
-        if (maGiuc.Length > 0)
-        {
-            DataGridViewRow? dong = bangThietBi.Rows
-                .Cast<DataGridViewRow>()
-                .FirstOrDefault(r => r.Tag is ThietBiChiTiet t && t.Ma == maGiuc);
-            if (dong is not null)
+            bangThietBi.ClearSelection();
+
+            if (bangThietBi.Rows.Count > 0)
             {
+                DataGridViewRow? dong = maGiuc.Length > 0
+                    ? bangThietBi.Rows
+                        .Cast<DataGridViewRow>()
+                        .FirstOrDefault(r => r.Tag is ThietBiChiTiet t && t.Ma == maGiuc)
+                    : null;
+
+                dong ??= bangThietBi.Rows[0];
+                bangThietBi.CurrentCell = dong.Cells[0];
                 dong.Selected = true;
+                _maThietBiDangChon = ((ThietBiChiTiet)dong.Tag!).Ma;
+            }
+            else
+            {
+                _maThietBiDangChon = string.Empty;
             }
         }
-
-        int online = _thietBi.Count(t => t.TrangThai == TrangThaiThietBi.Online);
-        int dangChiaSe = _cacPhien.Count(p => p.TrangThai == TrangThaiPhienManHinh.DangChiaSe);
-        _lblDem.Text = $"{_thietBi.Count} thiết bị · {online} Online · {dangChiaSe} phiên đang chia sẻ · cập nhật {DateTime.Now:HH:mm:ss}";
-
-        if (_phienDangChon is not null)
+        finally
         {
-            _phienDangChon = _cacPhien.FirstOrDefault(p => p.Ma == _phienDangChon.Ma) ?? _phienDangChon;
+            bangThietBi.ResumeLayout();
+            _dangDungBang = false;
         }
+    }
 
-        CapNhatThongTin();
-        HienThiManHinh();
+    private void CapNhatDongDem()
+    {
+        int online = _thietBi.Count(t => t.TrangThai != TrangThaiThietBi.Offline);
+        int dangChiaSe = _cacPhien.Count(PhienDangHoatDong);
+        _lblDem.Text = $"{online} thiết bị Online · {dangChiaSe} phiên đang chia sẻ · cập nhật {DateTime.Now:HH:mm:ss}";
     }
 
     private void BangThietBi_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
@@ -215,18 +315,16 @@ public partial class UcGiamSatManHinh : UcTrangCoBan
 
     private void BangThietBi_SelectionChanged(object? sender, EventArgs e)
     {
-        if (bangThietBi.CurrentRow?.Tag is not ThietBiChiTiet thietBi)
+        if (_dangDungBang || bangThietBi.CurrentRow?.Tag is not ThietBiChiTiet thietBi)
         {
             return;
         }
 
         _maThietBiDangChon = thietBi.Ma;
-        PhienXemManHinh? phienCuaMay = _cacPhien.FirstOrDefault(
+        // Bám theo thiết bị đang chọn: chỉ hiển thị phiên đang chia sẻ của chính máy đó,
+        // không giữ khung hình của máy khác khi người dùng đổi lựa chọn.
+        _phienDangChon = _cacPhien.FirstOrDefault(
             p => p.MaThietBi == thietBi.Ma && p.TrangThai == TrangThaiPhienManHinh.DangChiaSe);
-        if (phienCuaMay is not null || _phienDangChon is null)
-        {
-            _phienDangChon = phienCuaMay;
-        }
 
         CapNhatThongTin();
         HienThiManHinh();
@@ -239,59 +337,128 @@ public partial class UcGiamSatManHinh : UcTrangCoBan
         _giaTri["Tên người dùng"].Text = phien?.TenNguoiDung ?? "—";
         _giaTri["Độ phân giải màn hình"].Text = phien?.DoPhanGiai ?? "—";
         _giaTri["Thời gian bắt đầu phiên"].Text = phien?.ThoiDiemBatDau.ToString("HH:mm:ss dd/MM") ?? "—";
+        _giaTri["Thời gian kết thúc phiên"].Text = phien?.ThoiDiemKetThuc?.ToString("HH:mm:ss dd/MM") ?? "—";
+
+        ThietBiChiTiet? thietBiPhien = phien is null
+            ? null
+            : _thietBi.FirstOrDefault(t => t.Ma == phien.MaThietBi);
+        bool phienDangChiaSe = phien?.TrangThai == TrangThaiPhienManHinh.DangChiaSe;
+        bool thietBiOnline = thietBiPhien is not null
+            && thietBiPhien.TrangThai != TrangThaiThietBi.Offline;
+        bool dangHoatDong = phienDangChiaSe && thietBiOnline;
+
+        // Phiên "đang chia sẻ" của máy đã offline phải hiển thị là mất kết nối,
+        // không tiếp tục báo xanh như còn xem được.
         _giaTri["Trạng thái chia sẻ"].Text = phien is null
             ? "Chưa có phiên"
-            : Services.MoTa.TenTrangThaiPhien(phien.TrangThai);
-        _giaTri["Thời gian kết thúc phiên"].Text = phien?.ThoiDiemKetThuc?.ToString("HH:mm:ss dd/MM") ?? "—";
-        _giaTri["Trạng thái chia sẻ"].ForeColor = phien?.TrangThai == TrangThaiPhienManHinh.DangChiaSe
-            ? UiTheme.XanhLa
-            : UiTheme.ChuMo;
+            : !phienDangChiaSe
+                ? Services.MoTa.TenTrangThaiPhien(phien.TrangThai)
+                : !thietBiOnline
+                    ? "Thiết bị đã offline"
+                    : Services.MoTa.TenTrangThaiPhien(phien.TrangThai);
+        _giaTri["Trạng thái chia sẻ"].ForeColor = dangHoatDong ? UiTheme.XanhLa : UiTheme.ChuMo;
 
-        ThietBiChiTiet? thietBi = _thietBi.FirstOrDefault(t => t.Ma == _maThietBiDangChon);
-        bool coTheMo = thietBi?.TrangThai == TrangThaiThietBi.Online
-            && !_cacPhien.Any(p => p.MaThietBi == _maThietBiDangChon && p.TrangThai == TrangThaiPhienManHinh.DangChiaSe);
+        ThietBiChiTiet? thietBiChon = _thietBi.FirstOrDefault(t => t.Ma == _maThietBiDangChon);
+        bool chonOnline = thietBiChon is not null
+            && thietBiChon.TrangThai != TrangThaiThietBi.Offline;
+        bool daCoPhien = _cacPhien.Any(p =>
+            p.MaThietBi == _maThietBiDangChon && p.TrangThai == TrangThaiPhienManHinh.DangChiaSe);
 
-        _btnMoPhien.Enabled = coTheMo;
-        _btnKetThuc.Enabled = phien?.TrangThai == TrangThaiPhienManHinh.DangChiaSe;
+        _btnMoPhien.Enabled = chonOnline && !daCoPhien;
+        _btnKetThuc.Enabled = phienDangChiaSe;
     }
 
     private void HienThiManHinh()
     {
-        foreach (Control con in panelManHinh.Controls.Cast<Control>().ToList())
-        {
-            con.Dispose();
-        }
-
-        panelManHinh.Controls.Clear();
-
         if (_cboCheDo.SelectedIndex == 0)
         {
-            if (_phienDangChon is null)
-            {
-                panelManHinh.Controls.Add(TaoThongBao("Chưa có phiên xem màn hình được chọn."));
-                return;
-            }
-
-            var khung = new ManHinhGiaLap { Dock = DockStyle.Fill };
-            khung.GanFrame(
-                _phienDangChon.Ma,
-                _phienDangChon.TenThietBi,
-                _phienDangChon.TenNguoiDung,
-                _phienDangChon.DoPhanGiai,
-                _phienDangChon.TrangThai == TrangThaiPhienManHinh.DangChiaSe);
-            panelManHinh.Controls.Add(khung);
+            HienThiMotManHinh();
             return;
         }
 
-        List<PhienXemManHinh> dangChiaSe = _cacPhien
-            .Where(p => p.TrangThai == TrangThaiPhienManHinh.DangChiaSe)
-            .ToList();
+        HienThiLuoiManHinh();
+    }
+
+    private void HienThiMotManHinh()
+    {
+        if (_phienDangChon is null)
+        {
+            string chuKyTrong = "trong|" + _maThietBiDangChon;
+            if (_chuKyKhung != chuKyTrong)
+            {
+                XoaNoiDungManHinh(chuKyTrong);
+                panelManHinh.Controls.Add(TaoThongBao(_maThietBiDangChon.Length == 0
+                    ? "Không có thiết bị Online để giám sát."
+                    : "Chưa có phiên xem màn hình được chọn."));
+            }
+            return;
+        }
+
+        PhienXemManHinh phien = _phienDangChon;
+        bool dangHoatDong = PhienDangHoatDong(phien);
+        string chuKy = $"don|{phien.Ma}|{dangHoatDong}";
+
+        // Cùng phiên/cùng trạng thái thì cập nhật tại chỗ — không dựng lại control,
+        // nhờ vậy stream màn hình không bị khởi động lại ở mỗi nhịp làm mới.
+        if (_chuKyKhung == chuKy
+            && panelManHinh.Controls.Count == 1
+            && panelManHinh.Controls[0] is ManHinhGiaLap khungCu)
+        {
+            khungCu.GanFrame(
+                phien.Ma,
+                phien.MaThietBi,
+                phien.TenThietBi,
+                phien.TenNguoiDung,
+                phien.DoPhanGiai,
+                dangHoatDong,
+                ThongBaoDung(phien));
+            return;
+        }
+
+        XoaNoiDungManHinh(chuKy);
+        var khung = new ManHinhGiaLap { Dock = DockStyle.Fill };
+        khung.GanFrame(
+            phien.Ma,
+            phien.MaThietBi,
+            phien.TenThietBi,
+            phien.TenNguoiDung,
+            phien.DoPhanGiai,
+            dangHoatDong,
+            ThongBaoDung(phien));
+        panelManHinh.Controls.Add(khung);
+    }
+
+    private string ThongBaoDung(PhienXemManHinh phien)
+    {
+        ThietBiChiTiet? thietBi = _thietBi.FirstOrDefault(t => t.Ma == phien.MaThietBi);
+        return thietBi is null || thietBi.TrangThai == TrangThaiThietBi.Offline
+            ? "Thiết bị đã offline"
+            : "Phiên đã kết thúc";
+    }
+
+    private void HienThiLuoiManHinh()
+    {
+        List<PhienXemManHinh> dangChiaSe = _cacPhien.Where(PhienDangHoatDong).ToList();
 
         if (dangChiaSe.Count == 0)
         {
-            panelManHinh.Controls.Add(TaoThongBao("Không có phiên đang chia sẻ để hiển thị dạng lưới."));
+            if (_chuKyKhung != "luoi-trong")
+            {
+                XoaNoiDungManHinh("luoi-trong");
+                panelManHinh.Controls.Add(TaoThongBao("Không có phiên đang chia sẻ để hiển thị dạng lưới."));
+            }
             return;
         }
+
+        string chuKy = "luoi|" + string.Join(
+            "|",
+            dangChiaSe.Select(p => $"{p.Ma}:{p.TenNguoiDung}:{p.DoPhanGiai}"));
+        if (_chuKyKhung == chuKy)
+        {
+            return;
+        }
+
+        XoaNoiDungManHinh(chuKy);
 
         int soCot = (int)Math.Ceiling(Math.Sqrt(dangChiaSe.Count));
         int soHang = (int)Math.Ceiling(dangChiaSe.Count / (double)soCot);
@@ -322,7 +489,13 @@ public partial class UcGiamSatManHinh : UcTrangCoBan
                 Dock = DockStyle.Fill,
                 Margin = new Padding(LogicalToDeviceUnits(5))
             };
-            khung.GanFrame(phien.Ma, phien.TenThietBi, phien.TenNguoiDung, phien.DoPhanGiai, true);
+            khung.GanFrame(
+                phien.Ma,
+                phien.MaThietBi,
+                phien.TenThietBi,
+                phien.TenNguoiDung,
+                phien.DoPhanGiai,
+                true);
             khung.Click += (_, _) =>
             {
                 _phienDangChon = phien;
@@ -333,6 +506,17 @@ public partial class UcGiamSatManHinh : UcTrangCoBan
         }
 
         panelManHinh.Controls.Add(luoi);
+    }
+
+    private void XoaNoiDungManHinh(string chuKy)
+    {
+        foreach (Control con in panelManHinh.Controls.Cast<Control>().ToList())
+        {
+            con.Dispose();
+        }
+
+        panelManHinh.Controls.Clear();
+        _chuKyKhung = chuKy;
     }
 
     private static Label TaoThongBao(string chu) => new()

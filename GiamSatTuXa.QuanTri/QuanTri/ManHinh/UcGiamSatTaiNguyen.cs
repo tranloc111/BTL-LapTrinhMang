@@ -7,7 +7,7 @@ namespace GiamSatTuXa.QuanTri.ManHinh;
 /// Giám sát tài nguyên theo thiết bị/nhóm: 8 thông số, biểu đồ đường GDI+,
 /// lọc thời gian và bảng lịch sử có phân trang.
 /// </summary>
-public partial class UcGiamSatTaiNguyen : UcTrangCoBan
+public partial class UcGiamSatTaiNguyen : UcTrangCoBan, ICapNhatTrucTiep
 {
     private sealed record DinhNghiaChiSo(
         string Nhan,
@@ -42,6 +42,7 @@ public partial class UcGiamSatTaiNguyen : UcTrangCoBan
     private readonly Button _btnSau = UiTheme.TaoNutPhu("Sau");
     private readonly Label _lblTrang = new();
     private readonly ComboBox _cboSoDong = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private DateTime _lanTaiTrucTiep = DateTime.MinValue;
     private IReadOnlyList<MauTaiNguyen> _duLieu = Array.Empty<MauTaiNguyen>();
     private int _trang = 1;
 
@@ -256,7 +257,7 @@ public partial class UcGiamSatTaiNguyen : UcTrangCoBan
         TaiLai();
     }
 
-    private void TaiLai()
+    private void TaiLai(bool giuTrang = false)
     {
         (string? ma, string? nhom) = LayDoiTuong();
         (DateTime tu, DateTime den) = LayKhoangThoiGian();
@@ -299,8 +300,33 @@ public partial class UcGiamSatTaiNguyen : UcTrangCoBan
             }
         }
 
-        _trang = 1;
+        if (!giuTrang)
+        {
+            _trang = 1;
+        }
+
         DungBang();
+    }
+
+    /// <summary>
+    /// Server báo vừa ghi dữ liệu mới: làm mới số liệu và biểu đồ, giữ nguyên trang
+    /// hiện tại. Giới hạn 2 giây/lần để truy vấn khoảng thời gian dài không bị dồn dập.
+    /// </summary>
+    public void KhiCoDuLieuMoi()
+    {
+        if (!Visible || IsDisposed)
+        {
+            return;
+        }
+
+        DateTime bayGio = DateTime.UtcNow;
+        if (bayGio - _lanTaiTrucTiep < TimeSpan.FromSeconds(2))
+        {
+            return;
+        }
+
+        _lanTaiTrucTiep = bayGio;
+        TaiLai(giuTrang: true);
     }
 
     private static IReadOnlyList<MauTaiNguyen> GopMau(IReadOnlyList<MauTaiNguyen> nguon, int toiDa)

@@ -68,8 +68,18 @@ public partial class FrmMain : Form
         _timerTrangThai.Tick += TimerTrangThai_Tick;
         _timerTrangThai.Start();
 
+        // Nhận sự kiện "vừa có dữ liệu mới" từ Server để màn hình đang mở làm mới
+        // tức thời, thay vì chỉ chờ chu kỳ timer.
+        DichVuCapNhatTrucTiep.HienTai.CoDuLieuMoi += KhiCoDuLieuMoi;
+        DichVuCapNhatTrucTiep.HienTai.BatDau();
+
         KhoDichVu.CauHinh.ThayDoi += CauHinh_ThayDoi;
         FormClosed += (_, _) => KhoDichVu.CauHinh.ThayDoi -= CauHinh_ThayDoi;
+        FormClosed += (_, _) =>
+        {
+            DichVuCapNhatTrucTiep.HienTai.CoDuLieuMoi -= KhiCoDuLieuMoi;
+            DichVuCapNhatTrucTiep.HienTai.Dung();
+        };
     }
 
     public bool YeuCauDangXuat { get; private set; }
@@ -346,8 +356,38 @@ public partial class FrmMain : Form
     /// <summary>Đồng bộ chu kỳ timer trạng thái với "Chu kỳ cập nhật Dashboard" trong Cài đặt hệ thống.</summary>
     private void CapNhatChuKyDashboard()
     {
-        int giay = Math.Clamp(KhoDichVu.CauHinh.HienTai.ThuThap.ChuKyDashboardGiay, 2, 300);
+        int giay = Math.Clamp(KhoDichVu.CauHinh.HienTai.ThuThap.ChuKyDashboardGiay, 1, 300);
         _timerTrangThai.Interval = giay * 1000;
+    }
+
+    /// <summary>
+    /// Server vừa ghi dữ liệu mới: chuyển về UI thread rồi làm mới badge cảnh báo và
+    /// màn hình đang mở (nếu màn hình đó hỗ trợ cập nhật trực tiếp).
+    /// </summary>
+    private void KhiCoDuLieuMoi(object? sender, EventArgs e)
+    {
+        if (IsDisposed || !IsHandleCreated)
+        {
+            return;
+        }
+
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed)
+                {
+                    return;
+                }
+
+                CapNhatChuong();
+                (_ucHienTai as ICapNhatTrucTiep)?.KhiCoDuLieuMoi();
+            }));
+        }
+        catch (InvalidOperationException)
+        {
+            // Cửa sổ đang đóng — bỏ qua nhịp cập nhật cuối.
+        }
     }
 
     private void CauHinh_ThayDoi(object? sender, EventArgs e) => CapNhatChuKyDashboard();

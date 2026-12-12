@@ -19,8 +19,8 @@ public partial class UcCaiDatHeThong : UcTrangCoBan
     private readonly NumericUpDown _oCong = TaoSo(1, 65535, 8443);
     private readonly Label _lblDichVu = new();
 
-    private readonly NumericUpDown _oChuKyGui = TaoSo(5, 3600, 30);
-    private readonly NumericUpDown _oChuKyDashboard = TaoSo(2, 300, 5);
+    private readonly NumericUpDown _oChuKyGui = TaoSo(1, 3600, 1);
+    private readonly NumericUpDown _oChuKyDashboard = TaoSo(1, 300, 1);
     private readonly CheckBox _chkCpu = TaoCheck("CPU");
     private readonly CheckBox _chkRam = TaoCheck("RAM");
     private readonly CheckBox _chkDisk = TaoCheck("Ổ đĩa");
@@ -491,8 +491,8 @@ public partial class UcCaiDatHeThong : UcTrangCoBan
         _oIp.GiaTri = cauHinh.MayChu.DiaChiIp;
         _oCong.Value = Math.Clamp(cauHinh.MayChu.Cong, 1, 65535);
 
-        _oChuKyGui.Value = Math.Clamp(cauHinh.ThuThap.ChuKyGuiGiay, 5, 3600);
-        _oChuKyDashboard.Value = Math.Clamp(cauHinh.ThuThap.ChuKyDashboardGiay, 2, 300);
+        _oChuKyGui.Value = Math.Clamp(cauHinh.ThuThap.ChuKyGuiGiay, 1, 3600);
+        _oChuKyDashboard.Value = Math.Clamp(cauHinh.ThuThap.ChuKyDashboardGiay, 1, 300);
         _chkCpu.Checked = cauHinh.ThuThap.ThuCpu;
         _chkRam.Checked = cauHinh.ThuThap.ThuRam;
         _chkDisk.Checked = cauHinh.ThuThap.ThuDisk;

@@ -7,7 +7,7 @@ namespace GiamSatTuXa.QuanTri.ManHinh;
 /// Cảnh báo: tách nguồn Client/Server, chi tiết nguyên nhân - thông số - lịch sử,
 /// xác nhận/xử lý/đóng và cập nhật badge Topbar + nhật ký hệ thống.
 /// </summary>
-public partial class UcCanhBao : UcTrangCoBan
+public partial class UcCanhBao : UcTrangCoBan, ICapNhatTrucTiep
 {
     private readonly PhienNguoiDung _phien;
     private readonly TheKpi[] _kpi = new TheKpi[4];
@@ -22,6 +22,7 @@ public partial class UcCanhBao : UcTrangCoBan
     private readonly Label _lblLichSu = new();
     private IReadOnlyList<CanhBao> _tatCa = Array.Empty<CanhBao>();
     private CanhBao? _dangChon;
+    private DateTime _lanTaiTrucTiep = DateTime.MinValue;
 
     public UcCanhBao(PhienNguoiDung phien)
         : base(
@@ -187,6 +188,27 @@ public partial class UcCanhBao : UcTrangCoBan
     private void BtnLamMoi_Click(object? sender, EventArgs e)
     {
         KhoDichVu.GiamSat.LamMoi();
+        TaiLai();
+    }
+
+    /// <summary>
+    /// Server báo vừa ghi dữ liệu mới: cảnh báo mới có thể vừa phát sinh, làm mới danh
+    /// sách và giữ nguyên cảnh báo đang chọn. Giới hạn 1 giây/lần.
+    /// </summary>
+    public void KhiCoDuLieuMoi()
+    {
+        if (!Visible || IsDisposed)
+        {
+            return;
+        }
+
+        DateTime bayGio = DateTime.UtcNow;
+        if (bayGio - _lanTaiTrucTiep < TimeSpan.FromSeconds(1))
+        {
+            return;
+        }
+
+        _lanTaiTrucTiep = bayGio;
         TaiLai();
     }
 

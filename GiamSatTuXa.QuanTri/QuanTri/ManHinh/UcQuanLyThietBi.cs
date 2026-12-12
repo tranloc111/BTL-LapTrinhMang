@@ -7,7 +7,7 @@ namespace GiamSatTuXa.QuanTri.ManHinh;
 /// Quản lý thiết bị: thẻ thống kê, danh sách 10 cột, tìm kiếm/lọc/sắp xếp,
 /// quản lý nhóm và mở trang chi tiết thiết bị.
 /// </summary>
-public partial class UcQuanLyThietBi : UcTrangCoBan, ITimKiemNhanh
+public partial class UcQuanLyThietBi : UcTrangCoBan, ITimKiemNhanh, ICapNhatTrucTiep
 {
     private readonly PhienNguoiDung _phien;
     private readonly TheKpi[] _kpi = new TheKpi[4];
@@ -164,7 +164,25 @@ public partial class UcQuanLyThietBi : UcTrangCoBan, ITimKiemNhanh
     private void TaiLai()
     {
         string? nhomDangChon = _cboNhom.SelectedItem as string;
-        _tatCa = KhoDichVu.GiamSat.LayChiTietThietBi();
+        TaiDuLieu();
+        CapNhatKpi();
+
+        _cboNhom.Items.Clear();
+        _cboNhom.Items.Add("Tất cả nhóm");
+        _cboNhom.Items.Add("Chưa phân nhóm");
+        foreach (NhomThietBi nhom in KhoDichVu.GiamSat.LayNhomThietBi())
+        {
+            _cboNhom.Items.Add(nhom.Ten);
+        }
+
+        _cboNhom.SelectedItem = _cboNhom.Items.Contains(nhomDangChon) ? nhomDangChon : "Tất cả nhóm";
+        ApDungLoc();
+    }
+
+    private void TaiDuLieu() => _tatCa = KhoDichVu.GiamSat.LayChiTietThietBi();
+
+    private void CapNhatKpi()
+    {
         ThongKeTongQuan thongKe = KhoDichVu.GiamSat.LayThongKe();
 
         _kpi[0].Dat(
@@ -179,17 +197,35 @@ public partial class UcQuanLyThietBi : UcTrangCoBan, ITimKiemNhanh
         _kpi[3].Dat(
             "Thiết bị đang có cảnh báo", "canhbao", thongKe.CoCanhBao.ToString(),
             $"{KhoDichVu.GiamSat.SoCanhBaoChuaXuLy} cảnh báo chưa xử lý", UiTheme.Cam, UiTheme.Cam);
+    }
 
-        _cboNhom.Items.Clear();
-        _cboNhom.Items.Add("Tất cả nhóm");
-        _cboNhom.Items.Add("Chưa phân nhóm");
-        foreach (NhomThietBi nhom in KhoDichVu.GiamSat.LayNhomThietBi())
+    /// <summary>Server báo vừa ghi dữ liệu mới: cập nhật danh sách mà không dựng lại bộ lọc nhóm.</summary>
+    public void KhiCoDuLieuMoi()
+    {
+        if (!Visible || IsDisposed)
         {
-            _cboNhom.Items.Add(nhom.Ten);
+            return;
         }
 
-        _cboNhom.SelectedItem = _cboNhom.Items.Contains(nhomDangChon) ? nhomDangChon : "Tất cả nhóm";
+        string? maDangChon = (bangThietBi.CurrentRow?.Tag as ThietBiChiTiet)?.Ma;
+        TaiDuLieu();
+        CapNhatKpi();
         ApDungLoc();
+
+        if (maDangChon is null)
+        {
+            return;
+        }
+
+        foreach (DataGridViewRow dong in bangThietBi.Rows)
+        {
+            if (dong.Tag is ThietBiChiTiet thietBi
+                && string.Equals(thietBi.Ma, maDangChon, StringComparison.Ordinal))
+            {
+                bangThietBi.CurrentCell = dong.Cells[0];
+                break;
+            }
+        }
     }
 
     private void ApDungLoc()

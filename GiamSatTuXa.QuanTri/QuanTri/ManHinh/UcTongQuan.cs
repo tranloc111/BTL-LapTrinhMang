@@ -6,12 +6,13 @@ namespace GiamSatTuXa.QuanTri.ManHinh;
 /// <summary>
 /// Dashboard tổng quan: KPI, biểu đồ tài nguyên, trạng thái thiết bị, top thiết bị và cảnh báo.
 /// </summary>
-public partial class UcTongQuan : UserControl, ITimKiemNhanh
+public partial class UcTongQuan : UserControl, ITimKiemNhanh, ICapNhatTrucTiep
 {
     private readonly System.Windows.Forms.Timer _timer = new();
     private readonly TheKpi[] _theKpi = new TheKpi[5];
     private List<ThietBi> _thietBiDayDu = new();
     private List<CanhBao> _canhBaoDayDu = new();
+    private bool _dangCapNhat;
 
     public UcTongQuan()
     {
@@ -23,7 +24,7 @@ public partial class UcTongQuan : UserControl, ITimKiemNhanh
         bangThietBi.CellFormatting += BangThietBi_CellFormatting;
         bangCanhBao.CellFormatting += BangCanhBao_CellFormatting;
 
-        _timer.Interval = Math.Clamp(KhoDichVu.CauHinh.HienTai.ThuThap.ChuKyDashboardGiay, 2, 300) * 1000;
+        _timer.Interval = Math.Clamp(KhoDichVu.CauHinh.HienTai.ThuThap.ChuKyDashboardGiay, 1, 300) * 1000;
         _timer.Tick += Timer_Tick;
 
         KhoDichVu.CauHinh.ThayDoi += CauHinh_ThayDoi;
@@ -32,7 +33,7 @@ public partial class UcTongQuan : UserControl, ITimKiemNhanh
 
     private void CauHinh_ThayDoi(object? sender, EventArgs e)
     {
-        _timer.Interval = Math.Clamp(KhoDichVu.CauHinh.HienTai.ThuThap.ChuKyDashboardGiay, 2, 300) * 1000;
+        _timer.Interval = Math.Clamp(KhoDichVu.CauHinh.HienTai.ThuThap.ChuKyDashboardGiay, 1, 300) * 1000;
     }
 
     protected override void OnLoad(EventArgs e)
@@ -128,61 +129,76 @@ public partial class UcTongQuan : UserControl, ITimKiemNhanh
 
     private void CapNhat()
     {
-        ThongKeTongQuan thongKe = KhoDichVu.GiamSat.LayThongKe();
+        // Sự kiện trực tiếp có thể dồn dập khi nhiều Client cùng gửi: bỏ nhịp nếu
+        // lần đọc trước chưa xong để UI không bị xếp hàng.
+        if (_dangCapNhat)
+        {
+            return;
+        }
 
-        _theKpi[0].Dat(
-            "Tổng thiết bị",
-            "thietbi",
-            thongKe.TongThietBi.ToString(),
-            "Toàn bộ thiết bị đã đăng ký",
-            UiTheme.ChuPhu,
-            UiTheme.XanhDam);
+        _dangCapNhat = true;
+        try
+        {
+            ThongKeTongQuan thongKe = KhoDichVu.GiamSat.LayThongKe();
 
-        _theKpi[1].Dat(
-            "Đang Online",
-            "maychu",
-            thongKe.Online.ToString(),
-            $"{PhanTram(thongKe.Online, thongKe.TongThietBi)}% tổng thiết bị",
-            UiTheme.XanhLa,
-            UiTheme.XanhLa);
+            _theKpi[0].Dat(
+                "Tổng thiết bị",
+                "thietbi",
+                thongKe.TongThietBi.ToString(),
+                "Toàn bộ thiết bị đã đăng ký",
+                UiTheme.ChuPhu,
+                UiTheme.XanhDam);
 
-        _theKpi[2].Dat(
-            "Đang Offline",
-            "ghepnoi",
-            thongKe.Offline.ToString(),
-            "Cần kiểm tra kết nối",
-            UiTheme.Do,
-            UiTheme.Do);
+            _theKpi[1].Dat(
+                "Đang Online",
+                "maychu",
+                thongKe.Online.ToString(),
+                $"{PhanTram(thongKe.Online, thongKe.TongThietBi)}% tổng thiết bị",
+                UiTheme.XanhLa,
+                UiTheme.XanhLa);
 
-        _theKpi[3].Dat(
-            "Có cảnh báo",
-            "canhbao",
-            thongKe.CoCanhBao.ToString(),
-            $"{KhoDichVu.GiamSat.SoCanhBaoChuaXuLy} cảnh báo chưa xử lý",
-            UiTheme.Cam,
-            UiTheme.Cam);
+            _theKpi[2].Dat(
+                "Đang Offline",
+                "ghepnoi",
+                thongKe.Offline.ToString(),
+                "Cần kiểm tra kết nối",
+                UiTheme.Do,
+                UiTheme.Do);
 
-        _theKpi[4].Dat(
-            "Phiên giám sát",
-            "tiendo",
-            thongKe.PhienGiamSat.ToString(),
-            "Đang hoạt động",
-            UiTheme.Xanh,
-            UiTheme.Tim);
+            _theKpi[3].Dat(
+                "Có cảnh báo",
+                "canhbao",
+                thongKe.CoCanhBao.ToString(),
+                $"{KhoDichVu.GiamSat.SoCanhBaoChuaXuLy} cảnh báo chưa xử lý",
+                UiTheme.Cam,
+                UiTheme.Cam);
 
-        bieuDoTaiNguyen.DatDuLieu(KhoDichVu.GiamSat.LayLichSuTaiNguyen(24));
-        bieuDoOnline.DatDuLieu(KhoDichVu.GiamSat.LayLichSuOnlineOffline(24));
+            _theKpi[4].Dat(
+                "Phiên giám sát",
+                "tiendo",
+                thongKe.PhienGiamSat.ToString(),
+                "Đang hoạt động",
+                UiTheme.Xanh,
+                UiTheme.Tim);
 
-        _thietBiDayDu = KhoDichVu.GiamSat.LayThietBi()
-            .OrderByDescending(t => Math.Max(t.Cpu, t.Ram))
-            .ToList();
+            bieuDoTaiNguyen.DatDuLieu(KhoDichVu.GiamSat.LayLichSuTaiNguyen(24));
+            bieuDoOnline.DatDuLieu(KhoDichVu.GiamSat.LayLichSuOnlineOffline(24));
 
-        _canhBaoDayDu = KhoDichVu.GiamSat.LayCanhBaoMoiNhat(12).ToList();
+            _thietBiDayDu = KhoDichVu.GiamSat.LayThietBi()
+                .OrderByDescending(t => Math.Max(t.Cpu, t.Ram))
+                .ToList();
 
-        DungBangThietBi(_thietBiDayDu.Take(8).ToList());
-        DungBangCanhBao(_canhBaoDayDu.Take(8).ToList());
+            _canhBaoDayDu = KhoDichVu.GiamSat.LayCanhBaoMoiNhat(12).ToList();
 
-        lblCapNhat.Text = $"Cập nhật lúc {DateTime.Now:HH:mm:ss} · Tự động làm mới mỗi 4 giây";
+            DungBangThietBi(_thietBiDayDu.Take(8).ToList());
+            DungBangCanhBao(_canhBaoDayDu.Take(8).ToList());
+
+            lblCapNhat.Text = $"Cập nhật lúc {DateTime.Now:HH:mm:ss} · Đồng bộ thời gian thực";
+        }
+        finally
+        {
+            _dangCapNhat = false;
+        }
     }
 
     private void DungBangThietBi(IReadOnlyList<ThietBi> danhSach)
@@ -250,6 +266,15 @@ public partial class UcTongQuan : UserControl, ITimKiemNhanh
     {
         KhoDichVu.GiamSat.LamMoi();
         CapNhat();
+    }
+
+    /// <summary>Server báo vừa ghi dữ liệu mới: làm mới ngay nếu Dashboard đang hiển thị.</summary>
+    public void KhiCoDuLieuMoi()
+    {
+        if (Visible && !IsDisposed)
+        {
+            CapNhat();
+        }
     }
 
     private static int PhanTram(int phan, int tong) =>
