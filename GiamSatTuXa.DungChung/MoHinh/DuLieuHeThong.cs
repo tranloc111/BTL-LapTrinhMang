@@ -117,7 +117,8 @@ public sealed record ResourceSample(
     double DiskWriteMbps,
     double UploadMbps,
     double DownloadMbps,
-    long UptimeSeconds);
+    long UptimeSeconds,
+    double? TemperatureC);
 
 public sealed record StatusPoint(DateTime RecordedAt, int Online, int Offline, int Warning);
 
@@ -280,6 +281,9 @@ public sealed record TelemetryData
     public double DownloadMbps { get; set; }
 
     public long UptimeSeconds { get; set; }
+
+    /// <summary>Nhiệt độ CPU/vùng nhiệt (°C); null khi máy không có cảm biến.</summary>
+    public double? TemperatureC { get; set; }
 
     public HardwareInfo? Hardware { get; set; }
 
