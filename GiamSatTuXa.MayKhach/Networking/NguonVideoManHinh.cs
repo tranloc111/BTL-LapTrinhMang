@@ -3,9 +3,12 @@ using GiamSatTuXa.DungChung.GiaoThuc;
 
 namespace GiamSatTuXa.MayKhach.Networking;
 
-/// <summary>Desktop Duplication qua FFmpeg, H.264 không B-frame, IDR mỗi giây.</summary>
+/// <summary>Desktop Duplication qua FFmpeg, H.264 không B-frame, IDR mỗi giây, 60 FPS.</summary>
 public sealed class NguonVideoManHinh : IAsyncDisposable
 {
+    /// <summary>Tần suất chụp mã hóa (ddagrab) — đo thực tế 58–59 khung/giây trên máy chuẩn.</summary>
+    public const int SoKhungGiay = 60;
+
     private readonly TienTrinhVideo _tienTrinh;
     private readonly IAsyncEnumerator<byte[]> _khung;
     public byte[] KhungDau { get; }
@@ -75,13 +78,13 @@ public sealed class NguonVideoManHinh : IAsyncDisposable
         var args = new List<string>
         {
             "-hide_banner", "-loglevel", "warning", "-nostdin",
-            "-f", "lavfi", "-i", "ddagrab=framerate=30:draw_mouse=1",
+            "-f", "lavfi", "-i", $"ddagrab=framerate={SoKhungGiay}:draw_mouse=1",
             "-vf", $"hwdownload,format=bgra,scale={kichThuoc.Width}:{kichThuoc.Height}:flags=fast_bilinear,format=nv12",
-            "-an", "-c:v", boMaHoa, "-b:v", "3500k", "-g", "30", "-bf", "0"
+            "-an", "-c:v", boMaHoa, "-b:v", "5000k", "-g", SoKhungGiay.ToString(), "-bf", "0"
         };
         args.AddRange(boMaHoa switch
         {
-            "h264_amf" => new[] { "-usage", "ultralowlatency", "-quality", "speed", "-rc", "cbr", "-header_spacing", "30", "-async_depth", "1", "-latency", "1", "-aud", "0", "-forced_idr", "1" },
+            "h264_amf" => new[] { "-usage", "ultralowlatency", "-quality", "speed", "-rc", "cbr", "-header_spacing", SoKhungGiay.ToString(), "-async_depth", "1", "-latency", "1", "-aud", "0", "-forced_idr", "1" },
             "h264_nvenc" => new[] { "-preset", "p1", "-tune", "ull", "-zerolatency", "1", "-rc", "cbr", "-forced-idr", "1" },
             "h264_qsv" => new[] { "-preset", "veryfast", "-async_depth", "1", "-look_ahead", "0", "-repeat_pps", "1", "-forced_idr", "1" },
             _ => new[] { "-preset", "ultrafast", "-tune", "zerolatency", "-x264-params", "repeat-headers=1:scenecut=0" }
