@@ -4,8 +4,8 @@ using GiamSatTuXa.QuanTri.Services;
 namespace GiamSatTuXa.QuanTri.ManHinh;
 
 /// <summary>
-/// Giám sát tài nguyên theo thiết bị/nhóm: 8 thông số, biểu đồ đường GDI+,
-/// lọc thời gian và bảng lịch sử có phân trang.
+/// Giám sát tài nguyên theo thiết bị/nhóm: 9 biểu đồ đường GDI+ (mỗi biểu đồ tự
+/// hiển thị giá trị mới nhất ở tiêu đề), lọc thời gian và bảng lịch sử có phân trang.
 /// </summary>
 public partial class UcGiamSatTaiNguyen : UcTrangCoBan, ICapNhatTrucTiep
 {
@@ -13,24 +13,24 @@ public partial class UcGiamSatTaiNguyen : UcTrangCoBan, ICapNhatTrucTiep
         string Nhan,
         string DonVi,
         Color Mau,
-        string BieuTuong,
         Func<MauTaiNguyen, double> Chon,
-        Func<MauTaiNguyen, string>? HienThi = null);
+        Func<MauTaiNguyen, string>? HienThi = null,
+        Func<MauTaiNguyen, bool>? CoGiaTri = null);
 
     private readonly DinhNghiaChiSo[] _danhSachChiSo =
     {
-        new("CPU Usage", "%", UiTheme.Xanh, "tainguyen", m => m.Cpu),
-        new("RAM Usage", "%", UiTheme.XanhLa, "phan-cung", m => m.Ram),
-        new("Disk Usage", "%", UiTheme.Cam, "maychu", m => m.Disk),
-        new("Disk Read", "MB/s", UiTheme.Tim, "thietbi", m => m.DocDiaMBs),
-        new("Disk Write", "MB/s", UiTheme.XanhDam, "nhatky", m => m.GhiDiaMBs),
-        new("Network Upload", "Mbps", UiTheme.Mau("#0EA5E9"), "tiendo", m => m.UploadMbps),
-        new("Network Download", "Mbps", UiTheme.Mau("#7C3AED"), "ghepnoi", m => m.DownloadMbps),
-        new("Uptime", "giờ", UiTheme.XanhLa, "baocao", m => m.Uptime.TotalHours,
+        new("CPU Usage", "%", UiTheme.Xanh, m => m.Cpu),
+        new("RAM Usage", "%", UiTheme.XanhLa, m => m.Ram),
+        new("Nhiệt độ", "°C", UiTheme.Do, m => m.NhietDo ?? 0, null, m => m.NhietDo.HasValue),
+        new("Disk Usage", "%", UiTheme.Cam, m => m.Disk),
+        new("Disk Read", "MB/s", UiTheme.Tim, m => m.DocDiaMBs),
+        new("Disk Write", "MB/s", UiTheme.XanhDam, m => m.GhiDiaMBs),
+        new("Network Upload", "Mbps", UiTheme.Mau("#0EA5E9"), m => m.UploadMbps),
+        new("Network Download", "Mbps", UiTheme.Mau("#7C3AED"), m => m.DownloadMbps),
+        new("Uptime", "giờ", UiTheme.XanhLa, m => m.Uptime.TotalHours,
             m => $"{m.Uptime.Days:0}d {m.Uptime.Hours:00}:{m.Uptime.Minutes:00}")
     };
 
-    private readonly TheChiSoNho[] _cacThe;
     private readonly BieuDoNho[] _cacBieuDo;
     private readonly ComboBox _cboDoiTuong = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox _cboKhoang = new() { DropDownStyle = ComboBoxStyle.DropDownList };
@@ -49,9 +49,8 @@ public partial class UcGiamSatTaiNguyen : UcTrangCoBan, ICapNhatTrucTiep
     public UcGiamSatTaiNguyen()
         : base(
             "Giám sát tài nguyên",
-            "CPU, RAM, đĩa, băng thông mạng và uptime theo thời gian thực với lịch sử đã lưu trữ.")
+            "CPU, RAM, nhiệt độ, ổ đĩa, băng thông mạng và uptime theo thời gian thực với lịch sử đã lưu trữ.")
     {
-        _cacThe = new TheChiSoNho[_danhSachChiSo.Length];
         _cacBieuDo = new BieuDoNho[_danhSachChiSo.Length];
 
         InitializeComponent();
@@ -61,9 +60,6 @@ public partial class UcGiamSatTaiNguyen : UcTrangCoBan, ICapNhatTrucTiep
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-
-        // RowStyle tuyệt đối không tự scale khi UC dựng lúc chạy.
-        layoutGoc.RowStyles[1].Height = LogicalToDeviceUnits(170);
         TaiLai();
     }
 
@@ -122,40 +118,29 @@ public partial class UcGiamSatTaiNguyen : UcTrangCoBan, ICapNhatTrucTiep
         _cboKhoang.SelectedIndexChanged += CboKhoang_SelectedIndexChanged;
         _cboDoiTuong.SelectedIndexChanged += (_, _) => TaiLai();
 
+        // Lưới 3x3: mỗi ô là một biểu đồ tự chứa tiêu đề + giá trị mới nhất.
         for (int i = 0; i < _danhSachChiSo.Length; i++)
         {
-            var the = new TheChiSoNho
-            {
-                Dock = DockStyle.Fill,
-                Margin = new Padding(
-                    0,
-                    i < 4 ? 0 : LogicalToDeviceUnits(10),
-                    i % 4 == 3 ? 0 : LogicalToDeviceUnits(10),
-                    0)
-            };
-            _cacThe[i] = the;
-            layoutChiSo.Controls.Add(the, i % 4, i / 4);
-
             var bieuDo = new BieuDoNho
             {
                 Dock = DockStyle.Fill,
                 Margin = new Padding(
-                    i % 4 == 3 ? 0 : LogicalToDeviceUnits(6),
-                    i < 4 ? 0 : LogicalToDeviceUnits(6),
-                    i % 4 == 3 ? 0 : LogicalToDeviceUnits(6),
+                    i % 3 == 2 ? 0 : LogicalToDeviceUnits(6),
+                    i < 3 ? 0 : LogicalToDeviceUnits(6),
+                    i % 3 == 2 ? 0 : LogicalToDeviceUnits(6),
                     0)
             };
             _cacBieuDo[i] = bieuDo;
-            layoutBieuDo.Controls.Add(bieuDo, i % 4, i / 4);
+            layoutBieuDo.Controls.Add(bieuDo, i % 3, i / 3);
         }
 
         UiTheme.DinhDangBang(bangLichSu);
         string[] tieuDe =
         {
-            "Thời gian", "Thiết bị", "CPU (%)", "RAM (%)", "Ổ đĩa (%)",
+            "Thời gian", "Thiết bị", "CPU (%)", "RAM (%)", "Nhiệt độ (°C)", "Ổ đĩa (%)",
             "Đọc đĩa (MB/s)", "Ghi đĩa (MB/s)", "Upload (Mbps)", "Download (Mbps)", "Uptime"
         };
-        int[] trongSo = { 115, 125, 55, 55, 55, 80, 80, 80, 90, 80 };
+        int[] trongSo = { 115, 125, 55, 55, 70, 55, 80, 80, 80, 90, 80 };
         for (int i = 0; i < tieuDe.Length; i++)
         {
             int chiSo = bangLichSu.Columns.Add(tieuDe[i], tieuDe[i]);
@@ -264,40 +249,25 @@ public partial class UcGiamSatTaiNguyen : UcTrangCoBan, ICapNhatTrucTiep
         _duLieu = KhoDichVu.GiamSat.LayMauTaiNguyen(ma, nhom, tu, den);
         _lblTomTat.Text = $"{_duLieu.Count} mẫu · {tu:HH:mm dd/MM} → {den:HH:mm dd/MM}";
 
-        MauTaiNguyen? moiNhat = _duLieu.FirstOrDefault();
-        if (moiNhat is null)
-        {
-            for (int i = 0; i < _danhSachChiSo.Length; i++)
-            {
-                _cacThe[i].Dat(_danhSachChiSo[i].Nhan, "—", "Không có dữ liệu", UiTheme.ChuMo);
-                _cacBieuDo[i].DatDuLieu(Array.Empty<double>(), Array.Empty<DateTime>(), _danhSachChiSo[i].Nhan, _danhSachChiSo[i].DonVi, _danhSachChiSo[i].Mau);
-            }
-        }
-        else
-        {
-            IReadOnlyList<MauTaiNguyen> theoThoiGian = _duLieu.OrderBy(m => m.ThoiGian).ToList();
-            IReadOnlyList<MauTaiNguyen> mauVe = GopMau(theoThoiGian, 240);
+        IReadOnlyList<MauTaiNguyen> mauVe = _duLieu.Count == 0
+            ? Array.Empty<MauTaiNguyen>()
+            : GopMau(_duLieu.OrderBy(m => m.ThoiGian).ToList(), 240);
 
-            for (int i = 0; i < _danhSachChiSo.Length; i++)
-            {
-                DinhNghiaChiSo dinhNghia = _danhSachChiSo[i];
-                double giaTri = dinhNghia.Chon(moiNhat);
-                string chuGiaTri = dinhNghia.HienThi is null
-                    ? $"{giaTri:0.0}{dinhNghia.DonVi}"
-                    : dinhNghia.HienThi(moiNhat);
-                double trungBinh = theoThoiGian.Average(dinhNghia.Chon);
-                string chuPhu = dinhNghia.HienThi is null
-                    ? $"TB {trungBinh:0.0} {dinhNghia.DonVi}"
-                    : "Thời gian chạy liên tục";
+        for (int i = 0; i < _danhSachChiSo.Length; i++)
+        {
+            DinhNghiaChiSo dinhNghia = _danhSachChiSo[i];
 
-                _cacThe[i].Dat(dinhNghia.Nhan, chuGiaTri, chuPhu, dinhNghia.Mau);
-                _cacBieuDo[i].DatDuLieu(
-                    mauVe.Select(dinhNghia.Chon).ToList(),
-                    mauVe.Select(m => m.ThoiGian).ToList(),
-                    dinhNghia.Nhan,
-                    dinhNghia.DonVi,
-                    dinhNghia.Mau);
-            }
+            // Chỉ vẽ các mẫu có giá trị (nhiệt độ null khi máy không có cảm biến).
+            IReadOnlyList<MauTaiNguyen> mauLoc = dinhNghia.CoGiaTri is null
+                ? mauVe
+                : mauVe.Where(dinhNghia.CoGiaTri).ToList();
+
+            _cacBieuDo[i].DatDuLieu(
+                mauLoc.Select(dinhNghia.Chon).ToList(),
+                mauLoc.Select(m => m.ThoiGian).ToList(),
+                dinhNghia.Nhan,
+                dinhNghia.DonVi,
+                dinhNghia.Mau);
         }
 
         if (!giuTrang)
@@ -363,6 +333,7 @@ public partial class UcGiamSatTaiNguyen : UcTrangCoBan, ICapNhatTrucTiep
                 mau.MaThietBi,
                 $"{mau.Cpu:0.0}",
                 $"{mau.Ram:0.0}",
+                mau.NhietDo is { } nhietDo ? $"{nhietDo:0.0}" : "—",
                 $"{mau.Disk:0.0}",
                 $"{mau.DocDiaMBs:0.0}",
                 $"{mau.GhiDiaMBs:0.0}",
