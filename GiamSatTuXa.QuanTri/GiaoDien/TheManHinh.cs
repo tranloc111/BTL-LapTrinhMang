@@ -33,7 +33,7 @@ internal sealed class TheManHinh : BoGocPanel
         Padding = chiTiet ? new Padding(0) : new Padding(1, LogicalToDeviceUnits(32), 1, 1);
         ManHinh.ChoPhepThuPhong = chiTiet;
         ManHinh.HienThiFps = chiTiet;
-        ManHinh.CheDoLuoi = !chiTiet;
+        if (chiTiet) ManHinh.FpsGioiHan = 0;
         Cursor = chiTiet ? Cursors.Default : Cursors.Hand;
         ManHinh.Cursor = Cursor;
         Invalidate();
