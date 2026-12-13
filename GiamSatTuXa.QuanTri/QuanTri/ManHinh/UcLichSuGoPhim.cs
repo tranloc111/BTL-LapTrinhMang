@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using GiamSatTuXa.QuanTri.GiaoDien;
 using GiamSatTuXa.QuanTri.Services;
@@ -6,13 +7,19 @@ namespace GiamSatTuXa.QuanTri.ManHinh;
 
 /// <summary>
 /// Lịch sử gõ phím: liệt kê từng máy có nội dung gõ phím, chọn một máy để xem
-/// toàn bộ nội dung đã gõ theo cửa sổ/ứng dụng và thời gian. Không tự động làm mới.
+/// toàn bộ nội dung đã gõ theo cửa sổ/ứng dụng và thời gian. Tự làm mới khi
+/// Server ghi dữ liệu mới; đoạn mới nhất luôn nằm ở đầu.
 /// </summary>
-public partial class UcLichSuGoPhim : UcTrangCoBan, ITimKiemNhanh
+public partial class UcLichSuGoPhim : UcTrangCoBan, ITimKiemNhanh, ICapNhatTrucTiep
 {
     private const int SoDoanChiTietToiDa = 5000;
+    private const int EM_GETSCROLLPOS = 0x04DD;
+    private const int EM_SETSCROLLPOS = 0x04DE;
+
+    private static readonly TimeSpan NhipCapNhatToiThieu = TimeSpan.FromMilliseconds(300);
 
     private readonly TheChiSoNho[] _kpi = new TheChiSoNho[4];
+    private readonly System.Windows.Forms.Timer _dongHo = new() { Interval = 1000 };
     private readonly ComboBox _cboNguoiDung = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox _cboKhoang = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox _txtTuKhoa = new();
@@ -24,8 +31,11 @@ public partial class UcLichSuGoPhim : UcTrangCoBan, ITimKiemNhanh
     private readonly PhienNguoiDung? _phien;
     private IReadOnlyList<NhatKyPhimTheoThietBi> _danhSach = Array.Empty<NhatKyPhimTheoThietBi>();
     private NhatKyPhimTheoThietBi? _dangChon;
+    private string? _maChiTietDangHien;
     private bool _dangTai;
     private bool _daGhiNhatKy;
+    private string _tuKhoaDaApDung = string.Empty;
+    private DateTime _lanTaiTrucTiep = DateTime.MinValue;
 
     public UcLichSuGoPhim()
         : this(null)
@@ -48,6 +58,16 @@ public partial class UcLichSuGoPhim : UcTrangCoBan, ITimKiemNhanh
         base.OnLoad(e);
 
         layoutGoc.RowStyles[1].Height = LogicalToDeviceUnits(100);
+
+        _dongHo.Tick += (_, _) =>
+        {
+            if (CoTheTaiTuDong())
+            {
+                TaiDanhSach(giuChon: true, apDungTuKhoa: false);
+            }
+        };
+        _dongHo.Start();
+
         TaiDanhSach(giuChon: false);
 
         if (!_daGhiNhatKy && _phien is not null)
@@ -61,6 +81,34 @@ public partial class UcLichSuGoPhim : UcTrangCoBan, ITimKiemNhanh
                 NhomNhatKy.ThongKeNhapLieu);
         }
     }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        _dongHo.Stop();
+        _dongHo.Dispose();
+        base.OnHandleDestroyed(e);
+    }
+
+    /// <summary>Server vừa ghi dữ liệu mới: làm mới danh sách và nội dung đang xem.</summary>
+    public void KhiCoDuLieuMoi()
+    {
+        if (!CoTheTaiTuDong())
+        {
+            return;
+        }
+
+        DateTime bayGio = DateTime.UtcNow;
+        if (bayGio - _lanTaiTrucTiep < NhipCapNhatToiThieu)
+        {
+            return;
+        }
+
+        _lanTaiTrucTiep = bayGio;
+        TaiDanhSach(giuChon: true, apDungTuKhoa: false);
+    }
+
+    /// <summary>Không tự nạp lại khi trang đang ẩn.</summary>
+    private bool CoTheTaiTuDong() => Visible && !IsDisposed;
 
     public void TimKiem(string tuKhoa)
     {
@@ -150,7 +198,7 @@ public partial class UcLichSuGoPhim : UcTrangCoBan, ITimKiemNhanh
         thanhCongCu.SetFlowBreak(_lblDem, true);
         var ghiChuNgan = new Label
         {
-            Text = "Chọn một máy bên trái để xem toàn bộ nội dung đã gõ; dữ liệu lấy theo khoảng thời gian đang chọn.",
+            Text = "Chọn một máy bên trái để xem toàn bộ nội dung đã gõ; dữ liệu tự cập nhật khi có đoạn mới, mới nhất ở trên. Các đoạn liên tiếp trong cùng ứng dụng được viết liền, chuyển ứng dụng mới tách khối.",
             Font = UiTheme.ChuDam85,
             ForeColor = UiTheme.XanhDam,
             AutoSize = true,
@@ -184,11 +232,16 @@ public partial class UcLichSuGoPhim : UcTrangCoBan, ITimKiemNhanh
         thanhChiTiet.Controls.Add(_lblChiTietDem);
     }
 
-    private void TaiDanhSach(bool giuChon)
+    private void TaiDanhSach(bool giuChon, bool apDungTuKhoa = true)
     {
         string? nguoiDung = _cboNguoiDung.SelectedIndex <= 0 ? null : _cboNguoiDung.SelectedItem as string;
         (DateTime tu, DateTime den) = LayKhoang();
-        string tuKhoa = _txtTuKhoa.Text.Trim();
+        if (apDungTuKhoa)
+        {
+            _tuKhoaDaApDung = _txtTuKhoa.Text.Trim();
+        }
+
+        string tuKhoa = _tuKhoaDaApDung;
 
         _danhSach = KhoDichVu.GiamSat.LayNhatKyPhimTheoThietBi(tu, den, tuKhoa.Length == 0 ? null : tuKhoa);
         if (nguoiDung is not null)
@@ -297,7 +350,7 @@ public partial class UcLichSuGoPhim : UcTrangCoBan, ITimKiemNhanh
 
         string? nguoiDung = _cboNguoiDung.SelectedIndex <= 0 ? null : _cboNguoiDung.SelectedItem as string;
         (DateTime tu, DateTime den) = LayKhoang();
-        string tuKhoa = _txtTuKhoa.Text.Trim();
+        string tuKhoa = _tuKhoaDaApDung;
 
         IReadOnlyList<NhatKyPhim> ds = KhoDichVu.GiamSat.LayNhatKyPhim(
             _dangChon.MaThietBi,
@@ -321,19 +374,39 @@ public partial class UcLichSuGoPhim : UcTrangCoBan, ITimKiemNhanh
             txtNoiDung.Clear();
             _btnSaoChep.Enabled = false;
             _lblChiTietDem.Text = "Chưa có dữ liệu trong khoảng đã chọn";
+            _maChiTietDangHien = _dangChon.MaThietBi;
             return;
         }
 
-        txtNoiDung.Text = TaoVanBan(ds);
-        txtNoiDung.SelectionStart = 0;
-        txtNoiDung.SelectionLength = 0;
+        string vanBan = TaoVanBan(ds);
+        bool cungMay = string.Equals(_maChiTietDangHien, _dangChon.MaThietBi, StringComparison.Ordinal);
+        if (!string.Equals(txtNoiDung.Text, vanBan, StringComparison.Ordinal))
+        {
+            int chonBatDau = txtNoiDung.SelectionStart;
+            int chonDai = txtNoiDung.SelectionLength;
+            DiemCuon cuon = LayDiemCuon();
+
+            txtNoiDung.Text = vanBan;
+            if (cungMay && chonBatDau <= vanBan.Length)
+            {
+                txtNoiDung.Select(chonBatDau, Math.Min(chonDai, vanBan.Length - chonBatDau));
+                DatDiemCuon(cuon);
+            }
+            else
+            {
+                txtNoiDung.SelectionStart = 0;
+                txtNoiDung.SelectionLength = 0;
+            }
+        }
+
+        _maChiTietDangHien = _dangChon.MaThietBi;
         _btnSaoChep.Enabled = true;
 
         DateTime dau = ds.Min(t => t.ThoiDiem);
         DateTime cuoi = ds.Max(t => t.ThoiDiem);
         _lblChiTietDem.Text = ds.Count >= SoDoanChiTietToiDa
-            ? $"Từ {dau:HH:mm dd/MM} đến {cuoi:HH:mm dd/MM} · hiển thị {SoDoanChiTietToiDa:N0} đoạn gần nhất"
-            : $"Từ {dau:HH:mm dd/MM} đến {cuoi:HH:mm dd/MM}";
+            ? $"Từ {dau:HH:mm dd/MM} đến {cuoi:HH:mm dd/MM} · hiển thị {SoDoanChiTietToiDa:N0} đoạn gần nhất · mới nhất ở trên"
+            : $"Từ {dau:HH:mm dd/MM} đến {cuoi:HH:mm dd/MM} · mới nhất ở trên";
     }
 
     private void HienThiChiTietRong(string thongBao)
@@ -342,49 +415,136 @@ public partial class UcLichSuGoPhim : UcTrangCoBan, ITimKiemNhanh
         txtNoiDung.Clear();
         _btnSaoChep.Enabled = false;
         _lblChiTietDem.Text = string.Empty;
+        _maChiTietDangHien = null;
     }
 
     /// <summary>
-    /// Ghép các đoạn đã lưu thành một mạch nội dung dễ đọc: mỗi lần đổi cửa sổ/ứng dụng
-    /// in một dòng tiêu đề, sau đó nối liền nội dung gõ của các đoạn cùng cửa sổ.
+    /// Ghép các đoạn đã lưu thành lịch sử dễ đọc: các đoạn liên tiếp trong cùng một
+    /// ứng dụng được nối liền thành một khối; chỉ tách khối khi chuyển sang ứng dụng khác.
+    /// Khối mới nhất đứng đầu, nội dung trong mỗi khối vẫn theo đúng thứ tự gõ.
     /// </summary>
     private static string TaoVanBan(IReadOnlyList<NhatKyPhim> danhSach)
     {
-        var boDem = new StringBuilder();
-        string? nhomTruoc = null;
+        var nhom = new List<NhomNoiDung>();
+        NhomNoiDung? hienTai = null;
 
         foreach (NhatKyPhim doan in danhSach.OrderBy(t => t.ThoiDiem).ThenBy(t => t.Ma))
         {
-            string nhom = doan.UngDung + "\u0001" + doan.TieuDeCuaSo;
-            if (!string.Equals(nhom, nhomTruoc, StringComparison.Ordinal))
+            string ungDung = HienThiChuoi(doan.UngDung);
+            if (hienTai is null
+                || !string.Equals(hienTai.UngDung, ungDung, StringComparison.CurrentCultureIgnoreCase))
             {
-                if (boDem.Length > 0)
-                {
-                    boDem.AppendLine();
-                }
-
-                boDem.Append("── ")
-                    .Append(doan.ThoiDiem.ToString("HH:mm:ss dd/MM"))
-                    .Append(" · ")
-                    .Append(HienThiChuoi(doan.UngDung))
-                    .Append(" · ")
-                    .Append(HienThiChuoi(doan.TieuDeCuaSo))
-                    .AppendLine(" ──");
-                nhomTruoc = nhom;
+                hienTai = new NhomNoiDung(ungDung, doan.ThoiDiem);
+                nhom.Add(hienTai);
             }
 
-            boDem.Append(doan.NoiDung);
-            if (doan.NoiDung.Length > 0)
+            hienTai.Them(doan);
+        }
+
+        var boDem = new StringBuilder();
+        for (int i = nhom.Count - 1; i >= 0; i--)
+        {
+            NhomNoiDung muc = nhom[i];
+            if (boDem.Length > 0)
             {
-                char cuoi = doan.NoiDung[^1];
-                if (cuoi != '\n' && cuoi != '\r')
-                {
-                    boDem.Append(' ');
-                }
+                boDem.AppendLine();
             }
+
+            boDem.Append("── ")
+                .Append(muc.MoTaThoiGian())
+                .Append(" · ")
+                .Append(muc.UngDung);
+            if (!string.IsNullOrWhiteSpace(muc.TieuDeCuaSo))
+            {
+                boDem.Append(" · ").Append(muc.TieuDeCuaSo);
+            }
+
+            boDem.AppendLine(" ──");
+            boDem.AppendLine(muc.NoiDung.ToString().Trim());
         }
 
         return boDem.ToString().TrimEnd();
+    }
+
+    private sealed class NhomNoiDung
+    {
+        public NhomNoiDung(string ungDung, DateTime thoiDiem)
+        {
+            UngDung = ungDung;
+            BatDau = thoiDiem;
+            KetThuc = thoiDiem;
+        }
+
+        public string UngDung { get; }
+
+        public DateTime BatDau { get; }
+
+        public DateTime KetThuc { get; private set; }
+
+        public string TieuDeCuaSo { get; private set; } = string.Empty;
+
+        public StringBuilder NoiDung { get; } = new();
+
+        public void Them(NhatKyPhim doan)
+        {
+            KetThuc = doan.ThoiDiem;
+            if (!string.IsNullOrWhiteSpace(doan.TieuDeCuaSo))
+            {
+                TieuDeCuaSo = doan.TieuDeCuaSo.Trim();
+            }
+
+            if (NoiDung.Length > 0)
+            {
+                char cuoi = NoiDung[^1];
+                if (cuoi != '\n' && cuoi != '\r' && cuoi != ' ')
+                {
+                    NoiDung.Append(' ');
+                }
+            }
+
+            NoiDung.Append(doan.NoiDung);
+        }
+
+        public string MoTaThoiGian()
+        {
+            if (BatDau == KetThuc)
+            {
+                return KetThuc.ToString("HH:mm:ss dd/MM");
+            }
+
+            return BatDau.Date == KetThuc.Date
+                ? $"{BatDau:HH:mm:ss} – {KetThuc:HH:mm:ss dd/MM}"
+                : $"{BatDau:HH:mm:ss dd/MM} – {KetThuc:HH:mm:ss dd/MM}";
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DiemCuon
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern IntPtr SendMessage(IntPtr cuaSo, int thongDiep, IntPtr thamSo, ref DiemCuon duLieu);
+
+    private DiemCuon LayDiemCuon()
+    {
+        var diem = new DiemCuon();
+        if (txtNoiDung.IsHandleCreated)
+        {
+            SendMessage(txtNoiDung.Handle, EM_GETSCROLLPOS, IntPtr.Zero, ref diem);
+        }
+
+        return diem;
+    }
+
+    private void DatDiemCuon(DiemCuon diem)
+    {
+        if (txtNoiDung.IsHandleCreated && !txtNoiDung.IsDisposed)
+        {
+            SendMessage(txtNoiDung.Handle, EM_SETSCROLLPOS, IntPtr.Zero, ref diem);
+        }
     }
 
     private static string HienThiChuoi(string giaTri) =>
