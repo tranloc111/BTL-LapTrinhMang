@@ -193,31 +193,40 @@ public partial class UcGiamSatManHinh : UcTrangCoBan, ICapNhatTrucTiep, ITimKiem
         if (DateTime.UtcNow - _lanTai >= TimeSpan.FromSeconds(1)) TaiLai();
     }
 
-    private void TaiLai()
+    private async void TaiLai()
     {
         if (_dangTai || !Visible || IsDisposed) return;
         _dangTai = true;
         _lanTai = DateTime.UtcNow;
         try
         {
-            _thietBi = KhoDichVu.GiamSat.LayChiTietThietBi().Where(t => t.DuocPhepKetNoi).ToList();
-            _cacPhien = KhoDichVu.GiamSat.LayPhienXemManHinh()
-                .Where(p => p.TrangThai == TrangThaiPhienManHinh.DangChiaSe)
-                .GroupBy(p => p.MaThietBi).ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.ThoiDiemBatDau).First(), StringComparer.Ordinal);
-            CapNhatNhom();
+            // Đọc SQLite mỗi giây trên luồng nền để không chặn WinForms vẽ video.
+            var dichVu = KhoDichVu.GiamSat;
+            var (thietBi, phien, nhom) = await Task.Run(() =>
+            {
+                var danhSach = dichVu.LayChiTietThietBi().Where(t => t.DuocPhepKetNoi).ToList();
+                var dangPhat = dichVu.LayPhienXemManHinh()
+                    .Where(p => p.TrangThai == TrangThaiPhienManHinh.DangChiaSe)
+                    .GroupBy(p => p.MaThietBi).ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.ThoiDiemBatDau).First(), StringComparer.Ordinal);
+                return (danhSach, dangPhat, dichVu.LayNhomThietBi());
+            });
+            if (IsDisposed || Disposing || !Visible) return;
+            _thietBi = thietBi;
+            _cacPhien = phien;
+            CapNhatNhom(nhom);
             HienThi();
         }
         catch (Exception loi) when (loi is not OutOfMemoryException)
         {
+            if (IsDisposed || Disposing) return;
             _lblKetNoi.Text = "Không thể cập nhật danh sách thiết bị";
             _lblKetNoi.ForeColor = UiTheme.Do;
         }
         finally { _dangTai = false; }
     }
 
-    private void CapNhatNhom()
+    private void CapNhatNhom(IReadOnlyList<NhomThietBi> nhom)
     {
-        var nhom = KhoDichVu.GiamSat.LayNhomThietBi();
         string? maCu = (_cboNhom.SelectedItem as LuaChon)?.Ma;
         var danhSach = new[] { new LuaChon(null, "Tất cả thiết bị") }.Concat(nhom.Select(n => new LuaChon(n.Ma, n.Ten))).ToArray();
         if (_cboNhom.Items.Cast<LuaChon>().SequenceEqual(danhSach)) return;
@@ -284,7 +293,7 @@ public partial class UcGiamSatManHinh : UcTrangCoBan, ICapNhatTrucTiep, ITimKiem
         bool chiTiet = _maDangXem is not null;
         thanhCongCu.Visible = !chiTiet;
         thanhChiTiet.Visible = chiTiet;
-        luoiManHinh.Visible = !chiTiet;
+        if (!chiTiet) luoiManHinh.Visible = true;
         _btnToanManHinh.Visible = _btnTamDung.Visible = _btnDung.Visible = chiTiet;
         _btnQuayLai.Text = $"Quay lại {CanhLuoi} × {CanhLuoi}";
     }
@@ -331,7 +340,16 @@ public partial class UcGiamSatManHinh : UcTrangCoBan, ICapNhatTrucTiep, ITimKiem
             }
             finally { luoiManHinh.ResumeLayout(); panelManHinh.ResumeLayout(); }
         }
-        foreach (ThietBiChiTiet t in hienThi) CapNhatO(LayO(t.Ma), t);
+        // Chia tải theo số luồng thực sự mở trên trang, không tính các ô trống/offline.
+        bool DangPhat(ThietBiChiTiet t) => t.TrangThai != TrangThaiThietBi.Offline
+            && !DungXem(t.Ma) && _cacPhien.ContainsKey(t.Ma);
+        int fps = hienThi.Count(DangPhat) switch { <= 1 => 0, <= 4 => 30, _ => 15 };
+        foreach (ThietBiChiTiet t in hienThi)
+        {
+            TheManHinh o = LayO(t.Ma);
+            if (DangPhat(t)) o.ManHinh.FpsGioiHan = fps;
+            CapNhatO(o, t);
+        }
         _trong.Text = _thietBi.Count == 0 ? "Chưa có thiết bị được ghép nối.\nDuyệt thiết bị tại mục Ghép nối thiết bị để bắt đầu."
             : "Không có thiết bị phù hợp với bộ lọc.\nThử chọn Tất cả trạng thái hoặc thay đổi từ khóa tìm kiếm.";
         _trong.Visible = hienThi.Count == 0;
@@ -389,6 +407,8 @@ public partial class UcGiamSatManHinh : UcTrangCoBan, ICapNhatTrucTiep, ITimKiem
             panelManHinh.Controls.Add(o);
             o.BringToFront();
         }
+        // Chuyển ô đang xem khỏi lưới trước khi ẩn để không ngắt luồng của ô này.
+        luoiManHinh.Visible = false;
         _trong.Visible = false;
         ThietBiChiTiet? t = _thietBi.FirstOrDefault(t => t.Ma == ma);
         _cacPhien.TryGetValue(ma, out PhienXemManHinh? phien);
