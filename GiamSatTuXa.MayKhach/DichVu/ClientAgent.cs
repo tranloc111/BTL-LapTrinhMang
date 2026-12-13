@@ -60,6 +60,7 @@ public sealed class ClientAgent
 
         _runner = new CollectorRunner(collectors, _khoTelemetry);
         _clientTcp = new ClientTcp(_cauHinh, ghepNoi, () => _khoTelemetry.LayBanGhiGui());
+        _keylog.CoDoanMoi += (_, _) => _clientTcp.GuiNgay();
         _clientTcp.XuLyPhanHoi = phanHoi =>
         {
             _canhBao.CapNhatNguong(phanHoi);
