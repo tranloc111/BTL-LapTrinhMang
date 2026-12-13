@@ -15,6 +15,7 @@ public sealed class ClientTcp
     private readonly CauHinhClient _cauHinh;
     private readonly DichVuGhepNoiClient _ghepNoi;
     private readonly Func<TelemetryData> _layDuLieu;
+    private readonly SemaphoreSlim _tinHieuGuiNgay = new(0, 1);
     private ThongTinDangKy? _dangKy;
 
     public ClientTcp(
@@ -31,6 +32,19 @@ public sealed class ClientTcp
 
     /// <summary>Phản hồi từ Server, dùng để cập nhật ngưỡng cảnh báo cục bộ.</summary>
     public Action<ThongDiep>? XuLyPhanHoi { get; set; }
+
+    /// <summary>Đánh thức vòng gửi để đẩy telemetry ngay (ví dụ vừa có đoạn gõ mới).</summary>
+    public void GuiNgay()
+    {
+        try
+        {
+            _tinHieuGuiNgay.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+            // Đã có tín hiệu chờ sẵn — lần gửi tới sẽ lấy dữ liệu mới nhất.
+        }
+    }
 
     public async Task ChayAsync(CancellationToken huyBo)
     {
@@ -76,7 +90,7 @@ public sealed class ClientTcp
                             BaoTrangThai(LoaiTrangThai.KetNoiThatBai, phanHoi.ThongBao);
                         }
 
-                        await Delay(Math.Max(1, _cauHinh.ChuKyGuiGiay), huyBo).ConfigureAwait(false);
+                        await ChoGuiAsync(huyBo).ConfigureAwait(false);
                     }
                     else
                     {
@@ -149,6 +163,19 @@ public sealed class ClientTcp
     }
 
     private static int DoTre(int lanThatBai) => Math.Min(30, 2 * Math.Max(1, lanThatBai));
+
+    /// <summary>Chờ đủ nhịp gửi hoặc bị đánh thức sớm khi có dữ liệu cần đẩy ngay.</summary>
+    private async Task ChoGuiAsync(CancellationToken huyBo)
+    {
+        TimeSpan nhip = TimeSpan.FromSeconds(Math.Max(1, _cauHinh.ChuKyGuiGiay));
+        try
+        {
+            await _tinHieuGuiNgay.WaitAsync(nhip, huyBo).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
 
     private static async Task Delay(int giay, CancellationToken huyBo)
     {
