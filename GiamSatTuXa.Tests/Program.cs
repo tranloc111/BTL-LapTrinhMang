@@ -221,13 +221,22 @@ internal static class Program
             MachineCode = "SIM-KEY-001",
             MachineName = "PC-KEY-001"
         };
+        DateTime moc = DateTime.Now;
         telemetry.Keylogs.Add(new KeylogEntrySample
         {
-            CapturedAt = DateTime.Now,
+            CapturedAt = moc.AddSeconds(-10),
             WindowTitle = "Notepad",
             ProcessName = "notepad.exe",
             Text = "hello keylog",
             KeyCount = 12
+        });
+        telemetry.Keylogs.Add(new KeylogEntrySample
+        {
+            CapturedAt = moc.AddSeconds(-5),
+            WindowTitle = "Google - Chrome",
+            ProcessName = "chrome.exe",
+            Text = "newer keylog",
+            KeyCount = 5
         });
 
         IngestionResult ketQua = dichVu.XuLy("MT-KEY-001", telemetry, SystemConfiguration.Default());
@@ -239,10 +248,11 @@ internal static class Program
             DateTime.Now.AddMinutes(5),
             "keylog",
             10);
-        That(ds.Count == 1, "Phải truy vấn được đúng một đoạn keylog.");
-        That(ds[0].Text == "hello keylog", "Nội dung keylog phải được lưu nguyên vẹn.");
-        That(ds[0].ProcessName == "notepad.exe", "Keylog phải giữ tên tiến trình.");
-        That(ds[0].DeviceName == "PC-KEY-001", "Keylog phải join được tên thiết bị.");
+        That(ds.Count == 2, "Phải truy vấn được đủ hai đoạn keylog.");
+        That(ds[0].Text == "newer keylog", "Đoạn gõ mới nhất phải đứng đầu danh sách.");
+        That(ds[1].Text == "hello keylog", "Đoạn cũ hơn phải nằm sau.");
+        That(ds[0].ProcessName == "chrome.exe", "Keylog phải giữ tên tiến trình.");
+        That(ds[1].DeviceName == "PC-KEY-001", "Keylog phải join được tên thiết bị.");
 
         IReadOnlyList<KeylogDeviceRecord> theoTbm = duLieu.GetKeylogDevices(
             DateTime.Now.AddMinutes(-5),
@@ -250,8 +260,8 @@ internal static class Program
             null);
         That(theoTbm.Count == 1, "Danh sách máy có keylog phải gom đúng một thiết bị.");
         That(theoTbm[0].DeviceName == "PC-KEY-001", "Danh sách máy phải giữ tên thiết bị.");
-        That(theoTbm[0].SegmentCount == 1, "Danh sách máy phải đếm đúng số đoạn.");
-        That(theoTbm[0].KeyCount == 12, "Danh sách máy phải cộng đúng số phím.");
+        That(theoTbm[0].SegmentCount == 2, "Danh sách máy phải đếm đúng số đoạn.");
+        That(theoTbm[0].KeyCount == 17, "Danh sách máy phải cộng đúng số phím.");
 
         IReadOnlyList<KeylogDeviceRecord> khongKhop = duLieu.GetKeylogDevices(
             DateTime.Now.AddMinutes(-5),
