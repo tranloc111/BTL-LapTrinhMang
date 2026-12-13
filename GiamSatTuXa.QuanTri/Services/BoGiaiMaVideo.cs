@@ -19,14 +19,19 @@ public sealed class BoGiaiMaVideo : IAsyncDisposable
         FullMode = BoundedChannelFullMode.Wait, SingleReader = false, SingleWriter = false
     });
     private readonly CancellationTokenSource _huy;
-    private readonly Task _ghi, _doc;
+    // Chỉ bỏ ảnh đã giải mã. Nếu nơi nhận bận, vẫn phải đọc stdout liên tục để
+    // FFmpeg không bị chặn ở đầu ra và giữ lại cả chuỗi khung hình cũ.
+    private readonly Channel<Bitmap> _anhMoi = Channel.CreateBounded<Bitmap>(new BoundedChannelOptions(1)
+    {
+        FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true, SingleWriter = true
+    }, static anhCu => anhCu.Dispose());
+    private readonly Task _ghi, _doc, _phat;
     private readonly Action<Bitmap> _nhanAnh;
-    private readonly System.Diagnostics.Stopwatch _tuLanNhan = System.Diagnostics.Stopwatch.StartNew();
-    private volatile bool _choKhoa;
+    private long _lanNhan = Environment.TickCount64;
+    private bool _choKhoa;
 
     /// <param name="fpsGioiHan">
-    /// Giới hạn khung giải mã ra pipe (0 = lấy toàn bộ). Ô lưới dùng 15 fps để 9
-    /// decoder cùng chạy không bị tràn; xem lớn dùng toàn bộ khung của nguồn.
+    /// Giới hạn đầu ra theo số luồng trên lưới (0 = lấy toàn bộ khung nguồn).
     /// </param>
     public BoGiaiMaVideo(int rong, int cao, Action<Bitmap> nhanAnh, CancellationToken huyBo, bool dungGpu, int fpsGioiHan = 0)
     {
@@ -37,17 +42,22 @@ public sealed class BoGiaiMaVideo : IAsyncDisposable
         var args = new List<string> { "-hide_banner", "-loglevel", "error", "-nostdin",
             "-probesize", "32", "-analyzeduration", "0", "-flags", "low_delay" };
         if (dungGpu) args.AddRange(new[] { "-hwaccel", "d3d11va" });
-        // fps (nếu có) chạy TRƯỚC format=bgra: chỉ tải về CPU số khung thực sự vẽ,
-        // cắt một nửa chi phí pipe + Bitmap cho mỗi ô lưới.
+        // Lọc trước khi đổi sang BGRA. Xuất rawvideo một luồng để tránh giữ lại
+        // khung đã giải mã trong hàng đợi của các luồng mã hóa đầu ra.
         string boLoc = fpsGioiHan > 0 ? $"fps={fpsGioiHan},format=bgra" : "format=bgra";
         args.AddRange(new[] { "-f", "h264", "-i", "pipe:0", "-an", "-fps_mode", "passthrough",
-            "-vf", boLoc, "-threads", "2", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1" });
+            "-vf", boLoc, "-threads", "1", "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1" });
         _tienTrinh = new TienTrinhVideo(args, _huy.Token);
         _ghi = GhiAsync();
-        _doc = DocAsync();
+        _phat = PhatAsync();
+        // Pipe của Process trên Windows là đồng bộ. Đọc trên luồng riêng để mỗi lần
+        // đọc một phần của ảnh BGRA không phải chờ ThreadPool. Hủy sẽ đóng FFmpeg.
+        _doc = Task.Factory.StartNew(DocAnh, CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
-    public bool DaDung => _ghi.IsCompleted || _doc.IsCompleted || _tuLanNhan.Elapsed > TimeSpan.FromSeconds(5);
+    public bool DaDung => _ghi.IsCompleted || _doc.IsCompleted || _phat.IsCompleted
+        || Environment.TickCount64 - Volatile.Read(ref _lanNhan) > 5000;
 
     /// <summary>
     /// Nạp một access unit. Trả false CHỈ khi decoder đã chết (cần mở phiên mới);
@@ -56,12 +66,15 @@ public sealed class BoGiaiMaVideo : IAsyncDisposable
     public bool ThuGui(byte[] khung)
     {
         if (DaDung) return false;
-        if (_choKhoa)
+        if (_choKhoa || _choGiaiMa.Reader.Count > 0)
         {
-            // Đang chờ IDR sau lần tràn trước: bỏ P-frame cho đến khi có khung khóa.
-            if (!H264AnnexB.LaKhungKhoa(khung)) return true;
-            while (_choGiaiMa.Reader.TryRead(out _)) { }
-            _choKhoa = false;
+            // Không cần đợi hàng đầy khi đã có IDR mới thay thế cả chuỗi đang chờ.
+            if (H264AnnexB.LaKhungKhoa(khung))
+            {
+                while (_choGiaiMa.Reader.TryRead(out _)) { }
+                _choKhoa = false;
+            }
+            else if (_choKhoa) return true;
         }
         if (_choGiaiMa.Writer.TryWrite(khung)) return true;
 
@@ -90,26 +103,44 @@ public sealed class BoGiaiMaVideo : IAsyncDisposable
         catch (OperationCanceledException) when (_huy.IsCancellationRequested) { }
     }
 
-    private async Task DocAsync()
+    private void DocAnh()
     {
         byte[] bgra = new byte[checked(_rong * _cao * 4)];
         try
         {
             while (!_huy.IsCancellationRequested)
             {
-                await _tienTrinh.DauRa.ReadExactlyAsync(bgra, _huy.Token).ConfigureAwait(false);
+                _tienTrinh.DauRa.ReadExactly(bgra);
                 var anh = new Bitmap(_rong, _cao, PixelFormat.Format32bppPArgb);
-                BitmapData data = anh.LockBits(new Rectangle(0, 0, _rong, _cao), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-                try { Marshal.Copy(bgra, 0, data.Scan0, bgra.Length); }
-                finally { anh.UnlockBits(data); }
-                _tuLanNhan.Restart();
-                _nhanAnh(anh);
+                try
+                {
+                    BitmapData data = anh.LockBits(new Rectangle(0, 0, _rong, _cao), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+                    try { Marshal.Copy(bgra, 0, data.Scan0, bgra.Length); }
+                    finally { anh.UnlockBits(data); }
+                }
+                catch
+                {
+                    anh.Dispose();
+                    throw;
+                }
+                Volatile.Write(ref _lanNhan, Environment.TickCount64);
+                if (!_anhMoi.Writer.TryWrite(anh)) anh.Dispose();
             }
         }
-        catch (OperationCanceledException) when (_huy.IsCancellationRequested) { }
+        catch (IOException) when (_huy.IsCancellationRequested) { }
         catch (EndOfStreamException)
         {
             throw new IOException("Bộ giải mã video đã dừng. " + _tienTrinh.ChiTietLoi);
+        }
+        finally { _anhMoi.Writer.TryComplete(); }
+    }
+
+    private async Task PhatAsync()
+    {
+        await foreach (Bitmap anh in _anhMoi.Reader.ReadAllAsync().ConfigureAwait(false))
+        {
+            if (_huy.IsCancellationRequested) anh.Dispose();
+            else _nhanAnh(anh);
         }
     }
 
@@ -117,8 +148,9 @@ public sealed class BoGiaiMaVideo : IAsyncDisposable
     {
         _huy.Cancel();
         _choGiaiMa.Writer.TryComplete();
-        try { await Task.WhenAll(_ghi, _doc).ConfigureAwait(false); }
+        try { await Task.WhenAll(_ghi, _doc, _phat).ConfigureAwait(false); }
         catch (Exception) when (_huy.IsCancellationRequested) { }
+        while (_anhMoi.Reader.TryRead(out Bitmap? anh)) anh.Dispose();
         await _tienTrinh.DisposeAsync().ConfigureAwait(false);
         _huy.Dispose();
     }
