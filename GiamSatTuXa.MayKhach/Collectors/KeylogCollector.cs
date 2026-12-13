@@ -63,7 +63,14 @@ public sealed class KeylogCollector : ITelemetryCollector, IDisutableBoSung, IDi
 
     public string Ten => "Nhật ký bàn phím";
 
-    public TimeSpan ChuKy => TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// Chốt đoạn gõ mỗi giây để Quản trị thấy nội dung gần như tức thời;
+    /// trước đây 5 giây nên phải chờ khá lâu mới hiện.
+    /// </summary>
+    public TimeSpan ChuKy => TimeSpan.FromSeconds(1);
+
+    /// <summary>Báo cho luồng gửi telemetry biết vừa có đoạn gõ mới để gửi ngay, không chờ hết nhịp.</summary>
+    public event EventHandler? CoDoanMoi;
 
     public void BatDau()
     {
@@ -108,6 +115,7 @@ public sealed class KeylogCollector : ITelemetryCollector, IDisutableBoSung, IDi
         }
 
         capNhat(data => data.Keylogs.AddRange(lo));
+        CoDoanMoi?.Invoke(this, EventArgs.Empty);
         return Task.CompletedTask;
     }
 
