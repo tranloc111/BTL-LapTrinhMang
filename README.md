@@ -58,10 +58,15 @@ Màn hình chính được chụp bằng Desktop Duplication, giới hạn 1280�
 60 FPS, H.264 khoảng 5 Mbit/s. Thử encoder AMD AMF, NVIDIA NVENC, Intel QSV,
 rồi libx264 nếu GPU không hỗ trợ. Quản trị thử giải mã D3D11VA, có đường CPU dự phòng.
 Đây là mục tiêu cấu hình; FPS thực tế phụ thuộc GPU, driver, mạng và số màn hình đang xem.
-Bên xem: xem lớn lấy toàn bộ khung nguồn (đo ~50–60 FPS), mỗi ô lưới giới hạn 15 FPS
-nhưng vẽ đều cả 9 ô; video vẽ bằng GDI StretchBlt vì GDI+ DrawImage đo chậm gấp 3–10
-lần trên máy chuẩn. Hàng đợi decoder tràn thì tự bỏ backlog và đồng bộ lại ở IDR tiếp
-theo ngay trong decoder — không kết nối lại phiên.
+Khi xem lớn hoặc khi lưới chỉ có một luồng, Quản trị giữ tốc độ khung hình nguồn.
+Để giảm tải khi xem nhiều máy, mỗi ô H.264 được giới hạn ở 30 FPS nếu trang đang
+phát 2–4 luồng và 15 FPS nếu phát từ 5 luồng trở lên. Ô trống, thiết bị offline và
+thiết bị đã dừng xem không tính vào số luồng. Khi đổi mức giới hạn, ứng dụng mở lại
+luồng và giữ ảnh cuối trong lúc chờ khung khóa mới.
+
+Quản trị dùng GDI StretchBlt với COLORONCOLOR để giảm thời gian phóng hình trên
+màn hình độ phân giải cao. Khi hàng đợi giải mã tràn, bộ giải mã bỏ các khung chờ
+và đồng bộ lại ở khung khóa IDR tiếp theo trong cùng phiên.
 Badge FPS đếm khung thực sự được vẽ. H.264 không lưu video xuống SQLite; khi mất
 stream, giao diện bỏ hình cũ. Client không có FFmpeg dùng JPEG tương thích cũ.
 
