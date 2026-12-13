@@ -15,9 +15,6 @@ namespace GiamSatTuXa.QuanTri.GiaoDien;
 /// </summary>
 public sealed class ManHinhGiaLap : Control
 {
-    /// <summary>Fps giải mã khi ở chế độ lưới (9 ô); xem lớn lấy toàn bộ khung nguồn.</summary>
-    private const int FpsLuoi = 15;
-
     private readonly System.Windows.Forms.Timer _timer = new();
     private readonly System.Windows.Forms.Timer _frameTimer = new();
     private string _tenThietBi = "—";
@@ -50,10 +47,8 @@ public sealed class ManHinhGiaLap : Control
     private string _dinhDangVideo = "";
     private bool _dangDocAnhDuPhong;
     private bool _tamDung;
-    private bool _cheDoLuoi;
+    private int _fpsGioiHan;
     private volatile bool _dangKeoVe;
-    private LinearGradientBrush? _nenBrush;
-    private Size _nenKichThuoc = Size.Empty;
     private IntPtr _hDib;
     private IntPtr _hDibBits;
     private int _dibRong, _dibCao;
@@ -67,19 +62,15 @@ public sealed class ManHinhGiaLap : Control
     public bool ChoPhepThuPhong { get; set; } = true;
     public bool HienThiFps { get; set; } = true;
 
-    /// <summary>
-    /// true = ô lưới: decoder chỉ giải mã 15 fps cho chín luồng cùng chạy không tràn;
-    /// false = xem lớn: toàn bộ khung nguồn (30/60 fps). Đổi chế độ sẽ mở lại luồng.
-    /// </summary>
-    public bool CheDoLuoi
+    /// <summary>Giới hạn đầu ra của bộ giải mã. Giá trị 0 giữ tốc độ nguồn.</summary>
+    internal int FpsGioiHan
     {
-        get => _cheDoLuoi;
+        get => _fpsGioiHan;
         set
         {
-            if (_cheDoLuoi == value) return;
-            _cheDoLuoi = value;
-            // Mở lại luồng để decoder nhận giới hạn fps mới; mất dưới 2 giây,
-            // trong lúc đó vẫn hiển thị ảnh cuối cùng.
+            if (_fpsGioiHan == value) return;
+            _fpsGioiHan = value;
+            // Bộ lọc FFmpeg được tạo khi mở luồng. Giữ ảnh cuối trong lúc đổi bộ lọc.
             if (_huyStream is not null)
             {
                 DungStream();
@@ -112,6 +103,7 @@ public sealed class ManHinhGiaLap : Control
     {
         SetStyle(
             ControlStyles.UserPaint |
+            ControlStyles.Opaque |
             ControlStyles.AllPaintingInWmPaint |
             ControlStyles.OptimizedDoubleBuffer |
             ControlStyles.ResizeRedraw, true);
@@ -211,10 +203,6 @@ public sealed class ManHinhGiaLap : Control
             _frameTimer.Tick -= FrameTimer_Tick;
             _frameTimer.Dispose();
 
-            _nenBrush?.Dispose();
-            _nenBrush = null;
-            GiaiPhongDib();
-
             DungStream();
             XoaKhungHinh();
         }
@@ -275,7 +263,7 @@ public sealed class ManHinhGiaLap : Control
         _luuStream = DateTime.Now;
 
         string ma = _maThietBi;
-        int fps = _cheDoLuoi ? FpsLuoi : 0;
+        int fps = _fpsGioiHan;
         _ = Task.Run(async () =>
         {
             try { await client.ChayAsync(ma, cts.Token, fps).ConfigureAwait(false); }
@@ -523,26 +511,29 @@ public sealed class ManHinhGiaLap : Control
     }
 
     /// <summary>
-    /// Vẽ ảnh video bằng GDI StretchBlt thay vì GDI+ DrawImage (đo được gấp ~3–10 lần
-    /// nhanh hơn trên máy chuẩn). Khung được memcpy vào một DIB section dựng sẵn
-    /// (GetHbitmap tạo mới mỗi khung tốn ~3ms — không đủ cho 135 paint/giây ở lưới);
-    /// thu nhỏ dùng COLORONCOLOR (0.5ms), giữ tỷ lệ/ngoại lớn dùng HALFTONE cho mịn.
+    /// Vẽ từ DIB tái sử dụng. COLORONCOLOR giữ chi phí phóng hình thấp ở màn hình lớn.
     /// </summary>
-    private void VeAnhBangGdi(Graphics g, Bitmap anh, Rectangle dich)
+    private bool VeAnhBangGdi(Graphics g, Bitmap anh, Rectangle dich)
     {
-        if (dich.Width <= 0 || dich.Height <= 0) return;
-        if (!CopySangDib(anh)) return;
+        if (dich.Width <= 0 || dich.Height <= 0 || !CopySangDib(anh)) return false;
 
         IntPtr hdc = g.GetHdc();
         try
         {
             IntPtr mem = CreateCompatibleDC(hdc);
+            if (mem == IntPtr.Zero) return false;
             IntPtr cu = SelectObject(mem, _hDib);
-            bool thuNho = dich.Width < anh.Width * 9 / 10 || dich.Height < anh.Height * 9 / 10;
-            SetStretchBltMode(hdc, thuNho ? 3 /*COLORONCOLOR*/ : 4 /*HALFTONE*/);
-            StretchBlt(hdc, dich.X, dich.Y, dich.Width, dich.Height, mem, 0, 0, anh.Width, anh.Height, 0x00CC0020 /*SRCCOPY*/);
-            SelectObject(mem, cu);
-            DeleteDC(mem);
+            try
+            {
+                if (cu == IntPtr.Zero) return false;
+                SetStretchBltMode(hdc, 3 /* COLORONCOLOR */);
+                return StretchBlt(hdc, dich.X, dich.Y, dich.Width, dich.Height, mem, 0, 0, anh.Width, anh.Height, 0x00CC0020 /* SRCCOPY */);
+            }
+            finally
+            {
+                if (cu != IntPtr.Zero) SelectObject(mem, cu);
+                DeleteDC(mem);
+            }
         }
         finally { g.ReleaseHdc(hdc); }
     }
@@ -657,50 +648,33 @@ public sealed class ManHinhGiaLap : Control
         base.OnPaint(e);
         if (Width < 60 || Height < 40)
         {
+            e.Graphics.Clear(BackColor);
             return;
         }
 
         Graphics g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-
-        // Nền gradient tối — cache theo kích thước, không tạo mới mỗi lần vẽ.
-        if (_nenBrush is null || _nenKichThuoc != Size)
-        {
-            _nenBrush?.Dispose();
-            _nenBrush = new LinearGradientBrush(
-                new Rectangle(Point.Empty, Size),
-                UiTheme.Mau("#0F172A"),
-                UiTheme.Mau("#1E293B"),
-                LinearGradientMode.ForwardDiagonal);
-            _nenKichThuoc = Size;
-        }
-        g.FillRectangle(_nenBrush, new Rectangle(0, 0, Width, Height));
-
-        // Thanh thông tin thuộc trang chứa; toàn bộ khung này dành cho video.
         Rectangle vungAnh = ClientRectangle;
 
         if (_dangChiaSe && _frameAnh is not null)
         {
-            // Vẽ giữ đúng tỷ lệ gốc (letterbox). GDI+ DrawImage trên máy này rất chậm
-            // (~25–70ms/ảnh) nên video đi bằng StretchBlt của GDI (~8ms); badge bo góc
-            // vẫn vẽ bằng GDI+ (nhỏ, rẻ). AntiAlias chỉ cần cho badge.
             Rectangle khung = VungFit(vungAnh, _frameAnh.Size);
-            g.Flush();
-            VeAnhBangGdi(g, _frameAnh, khung);
+            // Chỉ cần xóa nền khi có viền trống do tỷ lệ ảnh hoặc thao tác thu/phóng.
+            if (!khung.Contains(vungAnh)) g.Clear(BackColor);
+            if (!VeAnhBangGdi(g, _frameAnh, khung))
+            {
+                g.Clear(BackColor);
+                return;
+            }
             if (_soKhungDaDem != _soKhungVe)
             {
                 _soKhungDaDem = _soKhungVe;
                 SoKhungDaVe++;
                 _khungNhan.Enqueue(DateTime.UtcNow);
             }
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.InterpolationMode = InterpolationMode.Bilinear;
-            g.PixelOffsetMode = PixelOffsetMode.Default;
         }
         else
         {
-            using var phu = new SolidBrush(Color.FromArgb(150, 15, 23, 42));
-            g.FillRectangle(phu, vungAnh);
+            g.Clear(BackColor);
             string thongBao = _dangChiaSe ? "Đang chờ hình từ thiết bị..." : _thongBaoDung;
             TextRenderer.DrawText(
                 g,
@@ -713,6 +687,7 @@ public sealed class ManHinhGiaLap : Control
 
         if (!HienThiFps) return;
 
+        g.SmoothingMode = SmoothingMode.AntiAlias;
         int le = LogicalToDeviceUnits(8);
         string fpsText = _tamDung ? "Tạm dừng" : $"{_fpsHienThi:0} fps";
         if (_zoom != 1) fpsText = $"{_zoom * 100:0}% · {fpsText}";
