@@ -16,7 +16,7 @@ public sealed class ManHinhStreamClient
     public event EventHandler<Bitmap>? KhungMoi;
     public event EventHandler<string>? DinhDangThayDoi;
 
-    /// <param name="fpsGioiHan">Giới hạn fps giải mã (0 = toàn bộ); ô lưới dùng 15 để9 decoder cùng chạy.</param>
+    /// <param name="fpsGioiHan">Giới hạn FPS đầu ra của bộ giải mã H.264 (0 = toàn bộ).</param>
     public async Task ChayAsync(string maThietBi, CancellationToken huyBo, int fpsGioiHan = 0)
     {
         int lanThatBai = 0;
