@@ -105,7 +105,6 @@ namespace GiamSatTuXa.QuanTri
             lblPhienBan.Padding = new Padding(20, 0, 20, 0);
             lblPhienBan.Size = new Size(280, 52);
             lblPhienBan.TabIndex = 0;
-            lblPhienBan.Text = "v1.0.0 · Dữ liệu mô phỏng";
             lblPhienBan.TextAlign = ContentAlignment.MiddleLeft;
             // 
             // panelLogo
