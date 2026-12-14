@@ -256,7 +256,7 @@ public partial class FormConnection : Form
 
     private void CapNhatFooter(string trangThai)
     {
-        // "1.0.0+hash" → "1.0.0" cho gọn (footer compact, không bị cắt).
+        // Bỏ mã commit để số phiên bản vừa với thanh trạng thái.
         string phienBan = Application.ProductVersion.Split('+')[0];
         _phienBan.Text = $"Client Agent v{phienBan}  •  {Environment.MachineName}  •  {trangThai}";
     }
