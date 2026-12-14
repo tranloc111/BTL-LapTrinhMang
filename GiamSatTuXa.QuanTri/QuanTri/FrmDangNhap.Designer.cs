@@ -150,7 +150,6 @@ namespace GiamSatTuXa.QuanTri
             lblPhienBan.Name = "lblPhienBan";
             lblPhienBan.Size = new Size(231, 15);
             lblPhienBan.TabIndex = 5;
-            lblPhienBan.Text = "Phiên bản 1.0.0 · Dữ liệu mô phỏng (Mock)";
             // 
             // panelPhai
             // 
