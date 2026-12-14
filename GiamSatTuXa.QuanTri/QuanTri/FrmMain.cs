@@ -52,6 +52,7 @@ public partial class FrmMain : Form
         };
 
         InitializeComponent();
+        lblPhienBan.Text = $"v{Program.PhienBan}";
 
         KeyPreview = true;
 
