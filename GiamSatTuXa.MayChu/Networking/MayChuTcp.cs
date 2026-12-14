@@ -21,7 +21,7 @@ namespace GiamSatTuXa.MayChu.Networking;
 /// </summary>
 public sealed class MayChuTcp
 {
-    public const string PhienBan = "1.0.0";
+    public static string PhienBan { get; } = typeof(MayChuTcp).Assembly.GetName().Version!.ToString(3);
 
     private static readonly TimeSpan NhipNhipTim = TimeSpan.FromSeconds(10);
 
