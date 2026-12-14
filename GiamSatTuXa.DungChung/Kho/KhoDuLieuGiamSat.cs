@@ -6,6 +6,7 @@ namespace GiamSatTuXa.DungChung.Kho;
 
 public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, IPairingRepository, IActivityRepository, IScreenRepository, IServerStatusRepository
 {
+    private static readonly string PhienBanMacDinh = typeof(KhoDuLieuGiamSat).Assembly.GetName().Version!.ToString(3);
     private readonly SqliteDatabase _database;
 
     public KhoDuLieuGiamSat(SqliteDatabase database)
@@ -1403,7 +1404,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
         using SqliteDataReader doc = lenh.ExecuteReader();
         if (!doc.Read())
         {
-            return new ServerInfoRecord(fallbackAddress, fallbackDataPort, fallbackScreenPort, false, "1.0.0", DateTime.MinValue);
+            return new ServerInfoRecord(fallbackAddress, fallbackDataPort, fallbackScreenPort, false, PhienBanMacDinh, DateTime.MinValue);
         }
 
         DateTime heartbeat = SqliteData.DocThoiGian(doc.GetValue(0));
@@ -1412,7 +1413,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
             doc.GetInt32(2),
             doc.GetInt32(3),
             DateTime.Now - heartbeat < TimeSpan.FromSeconds(20),
-            SqliteData.Chuoi(doc.GetValue(1), "1.0.0"),
+            SqliteData.Chuoi(doc.GetValue(1), PhienBanMacDinh),
             heartbeat);
     }
 
