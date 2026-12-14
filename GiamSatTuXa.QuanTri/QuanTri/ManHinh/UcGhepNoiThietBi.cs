@@ -67,7 +67,7 @@ public partial class UcGhepNoiThietBi : UcTrangCoBan, ITimKiemNhanh
             "Địa chỉ máy chủ kết nối"), 0, 0);
         layoutMayChu.Controls.Add(TaoTheThongTin(
             "Cổng kết nối", mayChu.Cong.ToString(), "khoa", UiTheme.Xanh,
-            $"TLS · {mayChu.PhienBan}"), 1, 0);
+            $"Máy chủ v{mayChu.PhienBan}"), 1, 0);
         layoutMayChu.Controls.Add(TaoTheThongTin(
             "Trạng thái dịch vụ",
             mayChu.DangChay ? "Đang chạy" : "Gián đoạn",
