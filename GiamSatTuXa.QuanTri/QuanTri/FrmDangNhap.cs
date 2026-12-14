@@ -12,6 +12,7 @@ public partial class FrmDangNhap : Form
     public FrmDangNhap()
     {
         InitializeComponent();
+        lblPhienBan.Text = $"Phiên bản {Program.PhienBan}";
 
         _timerDemNguoc.Interval = 1000;
         _timerDemNguoc.Tick += TimerDemNguoc_Tick;
