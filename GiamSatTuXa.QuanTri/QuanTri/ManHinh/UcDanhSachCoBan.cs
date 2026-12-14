@@ -108,7 +108,7 @@ public abstract class UcDanhSachCoBan : UcTrangCoBan, ITimKiemNhanh
 
         var lblGhiChu = new Label
         {
-            Text = "Nguồn dữ liệu: IDichVuGiamSat (mô phỏng) · Bấm Làm mới để cập nhật",
+            Text = "Bấm Làm mới để cập nhật danh sách.",
             Font = UiTheme.ChuThuong85,
             ForeColor = UiTheme.ChuMo,
             AutoSize = true,
