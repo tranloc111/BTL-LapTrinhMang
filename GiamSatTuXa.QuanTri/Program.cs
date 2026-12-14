@@ -4,6 +4,8 @@ namespace GiamSatTuXa.QuanTri;
 
 internal static class Program
 {
+    internal static string PhienBan { get; } = typeof(Program).Assembly.GetName().Version!.ToString(3);
+
     [STAThread]
     private static void Main()
     {
