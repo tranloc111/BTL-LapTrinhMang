@@ -107,10 +107,11 @@ CREATE TABLE IF NOT EXISTS system_status_samples (
 
 CREATE INDEX IF NOT EXISTS ix_status_time ON system_status_samples(recorded_at DESC);
 
+-- BEGIN ALERT SCHEMA
 CREATE TABLE IF NOT EXISTS alerts (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     alert_code     TEXT NOT NULL UNIQUE,
-    device_code    TEXT NOT NULL,
+    device_code    TEXT NOT NULL REFERENCES devices(code) ON DELETE CASCADE,
     content        TEXT NOT NULL,
     severity       TEXT NOT NULL,
     created_at     TEXT NOT NULL,
@@ -134,6 +135,9 @@ CREATE TABLE IF NOT EXISTS alert_timeline (
     at         TEXT NOT NULL,
     content    TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS ix_timeline_alert ON alert_timeline(alert_code, at);
+-- END ALERT SCHEMA
 
 CREATE TABLE IF NOT EXISTS process_snapshots (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -176,6 +180,7 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS ix_user_session_time ON user_sessions(started_at DESC);
+CREATE INDEX IF NOT EXISTS ix_user_session_device ON user_sessions(device_code);
 
 CREATE TABLE IF NOT EXISTS input_sessions (
     id               TEXT PRIMARY KEY,
@@ -189,6 +194,7 @@ CREATE TABLE IF NOT EXISTS input_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS ix_input_session_time ON input_sessions(started_at DESC);
+CREATE INDEX IF NOT EXISTS ix_input_session_device ON input_sessions(device_code);
 
 CREATE TABLE IF NOT EXISTS input_points (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -198,6 +204,7 @@ CREATE TABLE IF NOT EXISTS input_points (
 );
 
 CREATE INDEX IF NOT EXISTS ix_input_point_time ON input_points(recorded_at DESC);
+CREATE INDEX IF NOT EXISTS ix_input_point_device ON input_points(device_code);
 
 CREATE TABLE IF NOT EXISTS keylog_entries (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -237,6 +244,8 @@ CREATE TABLE IF NOT EXISTS screen_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS ix_screen_session_time ON screen_sessions(started_at DESC);
+CREATE INDEX IF NOT EXISTS ix_screen_session_device ON screen_sessions(device_code);
+CREATE INDEX IF NOT EXISTS ix_screen_session_status_time ON screen_sessions(status, started_at DESC);
 
 CREATE TABLE IF NOT EXISTS screen_frames (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -277,6 +286,30 @@ CREATE TABLE IF NOT EXISTS accounts (
     must_change      INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS viewer_sessions (
+    id          TEXT PRIMARY KEY,
+    username    TEXT NOT NULL REFERENCES accounts(username) ON DELETE CASCADE,
+    expires_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_viewer_account ON viewer_sessions(username);
+
+CREATE TABLE IF NOT EXISTS viewer_tickets (
+    digest      BLOB PRIMARY KEY,
+    session_id  TEXT NOT NULL REFERENCES viewer_sessions(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,
+    device_code TEXT NOT NULL,
+    expires_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_viewer_session ON viewer_tickets(session_id);
+
+CREATE TRIGGER IF NOT EXISTS revoke_viewer_sessions
+AFTER UPDATE OF role, status, password_hash, must_change ON accounts
+WHEN OLD.role <> NEW.role OR OLD.status <> NEW.status OR OLD.password_hash <> NEW.password_hash
+     OR OLD.must_change <> NEW.must_change
+BEGIN
+    DELETE FROM viewer_sessions WHERE username = OLD.username;
+END;
+
 CREATE TABLE IF NOT EXISTS login_attempts (
     username     TEXT PRIMARY KEY COLLATE NOCASE,
     failed_count INTEGER NOT NULL DEFAULT 0,
@@ -293,6 +326,7 @@ CREATE TABLE IF NOT EXISTS system_config (
 
 CREATE TABLE IF NOT EXISTS server_status (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
+    address     TEXT NULL,
     started_at  TEXT NOT NULL,
     heartbeat_at TEXT NOT NULL,
     version     TEXT NOT NULL,
