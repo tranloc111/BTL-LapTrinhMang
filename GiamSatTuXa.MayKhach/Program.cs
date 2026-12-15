@@ -16,24 +16,15 @@ internal static class Program
         // Tạo Form TRƯỚC khi KhoiDong(): Form đăng ký lắng nghe sự kiện trạng thái
         // và cảnh báo trước, không bỏ lỡ sự kiện bắn ra từ Collector/Kết nối ngay
         // sau khi khởi động.
-        var form = new FormConnection(agent);
-        using var context = new ApplicationContext();
-        agent.YeuCauThoat += (_, _) => context.ExitThread();
-
-        agent.KhoiDong();
-
-        if (agent.DaDuyet || tuKetNoi)
+        using var form = new FormConnection(agent);
+        agent.YeuCauThoat += (_, _) => form.Close();
+        form.Shown += (_, _) =>
         {
-            // Có GUID từ lần trước (hoặc chế độ tự kết nối để test): chạy nền.
-            agent.BatDauKetNoi();
-            form.Hide();
-        }
-        else
-        {
-            context.MainForm = form;
-        }
+            agent.KhoiDong();
+            if (agent.DaDuyet || tuKetNoi) agent.BatDauKetNoi();
+        };
 
-        Application.Run(context);
+        Application.Run(form);
         await agent.DungAsync().ConfigureAwait(false);
     }
 }
