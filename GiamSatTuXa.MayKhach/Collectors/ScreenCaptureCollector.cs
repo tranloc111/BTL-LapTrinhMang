@@ -13,9 +13,6 @@ namespace GiamSatTuXa.MayKhach.Collectors;
 /// </summary>
 public sealed class ScreenCaptureCollector : ITelemetryCollector
 {
-    private readonly object _khoa = new();
-    private byte[]? _khungCuoi;
-
     /// <summary>Kích thước tối đa của khung trước khi nén (giúp lên ~30 fps).</summary>
     private const int MaxWidth = 1280;
     private const int MaxHeight = 720;
@@ -131,20 +128,13 @@ public sealed class ScreenCaptureCollector : ITelemetryCollector
             using var boDem = new MemoryStream();
             bitmap.Save(boDem, codec, thamSo);
 
-            lock (_khoa)
-            {
-                _khungCuoi = boDem.ToArray();
-            }
-
-            return Task.FromResult<byte[]?>(_khungCuoi);
+            return Task.FromResult<byte[]?>(boDem.ToArray());
         }
-        catch (Exception)
+        catch (Exception loi) when (loi is not OutOfMemoryException)
         {
-            // Màn hình có thể không chụp được (session khóa/headless): giữ khung cũ nếu có.
-            lock (_khoa)
-            {
-                return Task.FromResult(_khungCuoi);
-            }
+            // Không phát lại ảnh của phiên trước khi màn hình bị khóa hoặc mất kết nối.
+            System.Diagnostics.Debug.WriteLine($"Không có khung JPEG: {loi.Message}");
+            return Task.FromResult<byte[]?>(null);
         }
     }
 }
