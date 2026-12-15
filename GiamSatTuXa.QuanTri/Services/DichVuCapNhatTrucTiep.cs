@@ -81,13 +81,13 @@ public sealed class DichVuCapNhatTrucTiep
             {
                 UngDungOptions tuyChon = CauHinhUngDung.Doc();
                 using var client = new TcpClient { NoDelay = true };
-                await client.ConnectAsync(tuyChon.ServerAddress, tuyChon.ViewPort, huyBo)
+                await client.ConnectAsync(KhoDichVuDungChung.Dashboard.GetServerInfo().Address, tuyChon.ViewPort, huyBo)
                     .ConfigureAwait(false);
                 using NetworkStream luong = client.GetStream();
 
                 await XuLyGoiTinTcp.GuiJsonAsync(
                         luong,
-                        new ThongDiep { Loai = LoaiThongDiep.TheoDoiDuLieu },
+                        KhoDichVuDungChung.TaoBatTayXem(LoaiThongDiep.TheoDoiDuLieu),
                         huyBo)
                     .ConfigureAwait(false);
 
