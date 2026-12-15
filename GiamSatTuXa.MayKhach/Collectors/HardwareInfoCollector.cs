@@ -247,229 +247,208 @@ public sealed class HardwareInfoCollector : ITelemetryCollector
 
     private static List<string> DocNgoaiVien()
     {
-        var ds = new List<string>();
+        // Chỉ liệt kê thiết bị HIỆN DIỆN qua SetupAPI (DIGCF_PRESENT).
+        // Cách cũ quét registry Enum\HID|USB|USBSTOR|BTHLE nên báo cả thiết bị
+        // đã rút (ghost) như tay Xbox, USB SanDisk, chuột cũ...
         try
         {
-            ThemUsbStor(ds);
-            ThemHid(ds);
-            ThemUsb(ds);
-            ThemBluetooth(ds);
-            ThemMtp(ds);
+            var ungVien = new List<(string Ten, string InstanceId, string Service)>();
+            foreach (Guid lop in new[]
+            {
+                new Guid("{4D36E96B-E325-11CE-BFC1-08002BE10318}"), // Keyboard
+                new Guid("{4D36E96F-E325-11CE-BFC1-08002BE10318}"), // Mouse
+                new Guid("{745A17A0-74D3-11D0-B6FE-00A0C90F57DA}"), // HIDClass
+                new Guid("{36FC9E60-C465-11CF-8056-444553540000}"), // USB
+                new Guid("{F1C49D6B-E4A7-4B45-B84C-2B5E2F83B5A5}"), // USBDevice
+                new Guid("{4D36E967-E325-11CE-BFC1-08002BE10318}"), // DiskDrive
+                new Guid("{E0CBF06C-CD8B-4647-BB8A-263B43F0F974}"), // Bluetooth
+                new Guid("{62F9C741-B88A-46F4-9C00-C16F09CDD5D4}"), // Camera
+                new Guid("{4D36E9CE-E325-11CE-BFC1-08002BE10318}"), // Media
+                new Guid("{4D36E972-E325-11CE-BFC1-08002BE10318}"), // Net (card mạng USB)
+            })
+            {
+                DocThietBiLop(ungVien, lop);
+            }
+
+            return ChonNgoaiVien(ungVien);
         }
         catch (Exception)
         {
+            return new List<string>();
+        }
+    }
+
+    private static void DocThietBiLop(List<(string Ten, string InstanceId, string Service)> ds, Guid lop)
+    {
+        IntPtr danhSach = SetupDiGetClassDevs(ref lop, null, IntPtr.Zero, DIGCF_PRESENT);
+        if (danhSach == INVALID_HANDLE_VALUE)
+        {
+            return;
+        }
+
+        try
+        {
+            var duLieu = new SP_DEVINFO_DATA();
+            uint i = 0;
+            while (true)
+            {
+                // SetupDiEnumDeviceInfo ghi đè toàn bộ struct: phải đặt lại cbSize mỗi vòng.
+                duLieu.cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<SP_DEVINFO_DATA>();
+                if (!SetupDiEnumDeviceInfo(danhSach, i++, ref duLieu))
+                {
+                    break;
+                }
+
+                string ten = DocThuocTinh(danhSach, ref duLieu, SPDRP_FRIENDLYNAME, SPDRP_DEVICEDESC);
+                string instanceId = DocChuoiThuocTinh((IntPtr h, ref SP_DEVINFO_DATA d, System.Text.StringBuilder b, int n, ref int r) => SetupDiGetDeviceInstanceId(h, ref d, b, n, ref r), danhSach, ref duLieu);
+                string service = DocChuoiThuocTinh((IntPtr h, ref SP_DEVINFO_DATA d, System.Text.StringBuilder b, int n, ref int r) => SetupDiGetDeviceRegistryProperty(h, ref d, SPDRP_SERVICE, 0, b, n, ref r), danhSach, ref duLieu);
+                // Bluetooth LE (chuột VXE...): InstanceId không chứa VID, lấy từ HardwareId.
+                if (!instanceId.Contains("VID_", StringComparison.OrdinalIgnoreCase))
+                {
+                    string hw = DocChuoiThuocTinh((IntPtr h, ref SP_DEVINFO_DATA d, System.Text.StringBuilder b, int n, ref int r) => SetupDiGetDeviceRegistryProperty(h, ref d, SPDRP_HARDWAREID, 0, b, n, ref r), danhSach, ref duLieu);
+                    int viTri = hw.IndexOf("VID_", StringComparison.OrdinalIgnoreCase);
+                    if (viTri >= 0 && LayMaVidPid(hw[viTri..]).Length > 0)
+                    {
+                        instanceId += "&" + hw[viTri..].Split('\0')[0];
+                    }
+                }
+
+                if (ten.Length > 0 && instanceId.Length > 0)
+                {
+                    ds.Add((ten, instanceId, service));
+                }
+
+                if (ds.Count >= 200)
+                {
+                    return;
+                }
+            }
+        }
+        finally
+        {
+            SetupDiDestroyDeviceInfoList(danhSach);
+        }
+    }
+
+    private static string DocThuocTinh(IntPtr danhSach, ref SP_DEVINFO_DATA duLieu, uint thuocTinh, uint duPhong)
+    {
+        string ten = DocChuoiThuocTinh((IntPtr h, ref SP_DEVINFO_DATA d, System.Text.StringBuilder b, int n, ref int r) => SetupDiGetDeviceRegistryProperty(h, ref d, thuocTinh, 0, b, n, ref r), danhSach, ref duLieu);
+        return ten.Length > 0 ? ten : DocChuoiThuocTinh((IntPtr h, ref SP_DEVINFO_DATA d, System.Text.StringBuilder b, int n, ref int r) => SetupDiGetDeviceRegistryProperty(h, ref d, duPhong, 0, b, n, ref r), danhSach, ref duLieu);
+    }
+
+    private delegate bool HamDocThuocTinh(IntPtr handle, ref SP_DEVINFO_DATA duLieu, System.Text.StringBuilder boDem, int kichThuoc, ref int kichThuocCanThiet);
+
+    private static string DocChuoiThuocTinh(HamDocThuocTinh ham, IntPtr danhSach, ref SP_DEVINFO_DATA duLieu)
+    {
+        var boDem = new System.Text.StringBuilder(512);
+        int canThiet = 0;
+        if (ham(danhSach, ref duLieu, boDem, boDem.Capacity * 2, ref canThiet))
+        {
+            return boDem.ToString().Trim();
+        }
+
+        return string.Empty;
+    }
+
+    private const uint DIGCF_PRESENT = 0x00000002;
+    private const uint DIGCF_PROFILE = 0x00000010;
+    private const uint SPDRP_DEVICEDESC = 0x00000000;
+    private const uint SPDRP_HARDWAREID = 0x00000001;
+    private const uint SPDRP_SERVICE = 0x00000004;
+    private const uint SPDRP_FRIENDLYNAME = 0x0000000C;
+    private static readonly IntPtr INVALID_HANDLE_VALUE = new(-1);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct SP_DEVINFO_DATA
+    {
+        public uint cbSize;
+        public Guid ClassGuid;
+        public uint DevInst;
+        public IntPtr Reserved;
+    }
+
+    [System.Runtime.InteropServices.DllImport("setupapi.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+    private static extern IntPtr SetupDiGetClassDevs(ref Guid classGuid, string? enumerator, IntPtr hwndParent, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("setupapi.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+    private static extern bool SetupDiEnumDeviceInfo(IntPtr deviceInfoSet, uint memberIndex, ref SP_DEVINFO_DATA deviceInfoData);
+
+    [System.Runtime.InteropServices.DllImport("setupapi.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
+
+    [System.Runtime.InteropServices.DllImport("setupapi.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto, EntryPoint = "SetupDiGetDeviceInstanceId")]
+    private static extern bool SetupDiGetDeviceInstanceId(IntPtr deviceInfoSet, ref SP_DEVINFO_DATA deviceInfoData, System.Text.StringBuilder deviceInstanceId, int deviceInstanceIdSize, ref int requiredSize);
+
+    [System.Runtime.InteropServices.DllImport("setupapi.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
+    private static extern bool SetupDiGetDeviceRegistryProperty(IntPtr deviceInfoSet, ref SP_DEVINFO_DATA deviceInfoData, uint property, uint propertyType, System.Text.StringBuilder propertyBuffer, int propertyBufferSize, ref int requiredSize);
+
+
+    /// <summary>Định dạng tên hiển thị: giữ mô tả riêng, mô tả chung thì gắn VID:PID + hãng.</summary>
+    internal static string TaoTenHienThi(string loai, string maVidPid, string moTa)
+    {
+        if (!LaMoTaChung(moTa) && !string.Equals(moTa, loai, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{loai} · {moTa}";
+        }
+
+        string? nha = LayNhaSanXuat(maVidPid);
+        if (maVidPid.Length > 0)
+        {
+            return nha is null ? $"{loai} ({maVidPid})" : $"{loai} {nha} ({maVidPid})";
+        }
+
+        return loai;
+    }
+
+    /// <summary>
+    /// Chọn ngoại vi từ danh sách thiết bị HIỆN DIỆN (đang cắm). Ghost device
+    /// (đã từng cắm, còn lưu trong registry) không bao giờ vào danh sách này.
+    /// </summary>
+    internal static List<string> ChonNgoaiVien(
+        IEnumerable<(string Ten, string InstanceId, string Service)> thietBiHienDien)
+    {
+        var ds = new List<string>();
+        foreach (var (ten, instanceId, service) in thietBiHienDien)
+        {
+            string moTa = ChuanHoaMoTa(ten);
+            string ma = LayMaVidPid(instanceId);
+            if (ma.StartsWith("18D1", StringComparison.OrdinalIgnoreCase)
+                || ma.StartsWith("0E0F", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string? loai = LoaiNgoaiVien(moTa) ?? LoaiDichVu(service);
+            if (loai is null && instanceId.StartsWith("BTHLE\\", StringComparison.OrdinalIgnoreCase))
+            {
+                loai = "Thiết bị Bluetooth";
+            }
+            if (loai is null)
+            {
+                continue;
+            }
+
+            // Ngăn xếp Bluetooth của Microsoft (enumerator, PAN...) và thiết bị ảo
+            // ROOT không phải ngoại vi dùng thật.
+            if (string.Equals(loai, "Bluetooth adapter", StringComparison.OrdinalIgnoreCase)
+                || instanceId.StartsWith("ROOT\\", StringComparison.OrdinalIgnoreCase)
+                || instanceId.StartsWith("BTH\\MS_", StringComparison.OrdinalIgnoreCase)
+                || instanceId.StartsWith("BTHLEDEVICE\\", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            bool laAnCuaBanChuot = ma.Length == 0
+                && (loai is "Chuột" or "Bàn phím")
+                && LaMoTaChung(moTa);
+            if (!laAnCuaBanChuot)
+            {
+                string tenHienThi = loai == "Thiết bị Bluetooth" ? $"Thiết bị Bluetooth {moTa}" : TaoTenHienThi(loai, ma, moTa);
+                Them(ds, tenHienThi, loai);
+            }
         }
 
         return ds;
-    }
-
-    private static void ThemHid(List<string> ds)
-    {
-        using RegistryKey? lop = Registry.LocalMachine.OpenSubKey(
-            @"SYSTEM\CurrentControlSet\Enum\HID");
-        if (lop is null)
-        {
-            return;
-        }
-
-        foreach (string nhom in lop.GetSubKeyNames())
-        {
-            if (ds.Count >= 12)
-            {
-                return;
-            }
-
-            using RegistryKey? khoaNhom = lop.OpenSubKey(nhom);
-            if (khoaNhom is null)
-            {
-                continue;
-            }
-
-            foreach (string tenInst in khoaNhom.GetSubKeyNames().Take(3))
-            {
-                using RegistryKey? inst = khoaNhom.OpenSubKey(tenInst);
-                if (inst is null)
-                {
-                    continue;
-                }
-
-                string moTa = ChuanHoaMoTa(inst.GetValue("DeviceDesc"));
-                string tenHienThi = ChuanHoaMoTa(inst.GetValue("FriendlyName"));
-                if (tenHienThi.Length > 0 && !LaMoTaChung(tenHienThi))
-                {
-                    moTa = tenHienThi;
-                }
-
-                string? loai = LoaiNgoaiVien(moTa)
-                    ?? LoaiDichVu(inst.GetValue("Service") as string);
-                if (loai is null)
-                {
-                    continue;
-                }
-
-                // Giao diện "chuột/bàn phím" ẩn của bàn di chuột tích hợp (không có VID):
-                // chỉ giữ lớp "Bàn di chuột" để khỏi gộp nhầm với chuột/bàn phím thật.
-                bool laAnCuaBanChuot = LayMaVidPid(nhom).Length == 0
-                    && (loai is "Chuột" or "Bàn phím")
-                    && LaMoTaChung(moTa);
-                if (!laAnCuaBanChuot)
-                {
-                    Them(ds, TaoTenNgoaiVien(loai, nhom, moTa), loai);
-                }
-            }
-        }
-    }
-
-    private static void ThemUsb(List<string> ds)
-    {
-        using RegistryKey? lop = Registry.LocalMachine.OpenSubKey(
-            @"SYSTEM\CurrentControlSet\Enum\USB");
-        if (lop is null)
-        {
-            return;
-        }
-
-        foreach (string nhom in lop.GetSubKeyNames())
-        {
-            if (ds.Count >= 12)
-            {
-                return;
-            }
-
-            using RegistryKey? khoaNhom = lop.OpenSubKey(nhom);
-            if (khoaNhom is null)
-            {
-                continue;
-            }
-
-            foreach (string tenInst in khoaNhom.GetSubKeyNames().Take(2))
-            {
-                using RegistryKey? inst = khoaNhom.OpenSubKey(tenInst);
-                if (inst is null)
-                {
-                    continue;
-                }
-
-                string tenHienThi = ChuanHoaMoTa(inst.GetValue("FriendlyName"));
-                string moTa = LaMoTaChung(tenHienThi)
-                    ? ChuanHoaMoTa(inst.GetValue("DeviceDesc"))
-                    : tenHienThi;
-
-                string? loai = LoaiNgoaiVien(moTa);
-                if (loai is null)
-                {
-                    continue;
-                }
-
-                if (string.Equals(loai, "Bluetooth adapter", StringComparison.OrdinalIgnoreCase)
-                    || nhom.StartsWith("ROOT\\", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                // Thiết bị Android/VMware không phải ngoại vi của máy trạm.
-                string ma = LayMaVidPid(nhom);
-                if (ma.StartsWith("18D1", StringComparison.OrdinalIgnoreCase)
-                    || ma.StartsWith("0E0F", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                Them(ds, TaoTenNgoaiVien(loai, nhom, moTa), loai);
-            }
-        }
-    }
-
-    private static void ThemUsbStor(List<string> ds)
-    {
-        using RegistryKey? lop = Registry.LocalMachine.OpenSubKey(
-            @"SYSTEM\CurrentControlSet\Enum\USBSTOR");
-        if (lop is null)
-        {
-            return;
-        }
-
-        foreach (string nhom in lop.GetSubKeyNames().Take(8))
-        {
-            string ven = GiaTriNhom(nhom, "Ven_");
-            string prod = GiaTriNhom(nhom, "Prod_");
-
-            // Ổ ảo/giả (VendorCo) không có tên hãng thật, bỏ để khỏi báo sai.
-            if (ven.Equals("VendorCo", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            string ten = string.Join(
-                " ",
-                new[] { ven, prod }
-                    .Where(t => t.Length > 0 && t != "_")
-                    .Select(t => t.Replace('_', ' ').Trim()))
-                .Trim();
-
-            if (ten.Length > 0)
-            {
-                Them(ds, $"USB lưu trữ {ten}", "USB lưu trữ");
-            }
-        }
-    }
-
-    private static void ThemBluetooth(List<string> ds)
-    {
-        using RegistryKey? lop = Registry.LocalMachine.OpenSubKey(
-            @"SYSTEM\CurrentControlSet\Enum\BTHLE");
-        if (lop is null)
-        {
-            return;
-        }
-
-        foreach (string nhom in lop.GetSubKeyNames().Take(8))
-        {
-            using RegistryKey? khoaNhom = lop.OpenSubKey(nhom);
-            if (khoaNhom is null)
-            {
-                continue;
-            }
-
-            foreach (string tenInst in khoaNhom.GetSubKeyNames().Take(2))
-            {
-                using RegistryKey? inst = khoaNhom.OpenSubKey(tenInst);
-                string ten = ChuanHoaMoTa(inst?.GetValue("FriendlyName"));
-                if (ten.Length > 0)
-                {
-                    Them(ds, $"Thiết bị Bluetooth {ten}", "Thiết bị Bluetooth");
-                }
-            }
-        }
-    }
-
-    private static void ThemMtp(List<string> ds)
-    {
-        using RegistryKey? lop = Registry.LocalMachine.OpenSubKey(
-            @"SYSTEM\CurrentControlSet\Enum\SWD\WPDBUSENUM");
-        if (lop is null)
-        {
-            return;
-        }
-
-        foreach (string nhom in lop.GetSubKeyNames().Take(8))
-        {
-            using RegistryKey? khoaNhom = lop.OpenSubKey(nhom);
-            if (khoaNhom is null)
-            {
-                continue;
-            }
-
-            foreach (string tenInst in khoaNhom.GetSubKeyNames().Take(2))
-            {
-                using RegistryKey? inst = khoaNhom.OpenSubKey(tenInst);
-                string ten = ChuanHoaMoTa(inst?.GetValue("FriendlyName"));
-                if (ten.Length > 0 && !LaMoTaChung(ten))
-                {
-                    Them(ds, $"Thiết bị MTP {ten}", "Thiết bị MTP");
-                }
-            }
-        }
     }
 
     private static void Them(List<string> ds, string ten, string loai)
@@ -481,34 +460,38 @@ public sealed class HardwareInfoCollector : ITelemetryCollector
             return;
         }
 
+        // Tên Bluetooth chung chung (GATT) bị thay bằng tên thiết bị thật khi gặp.
+        if (loai == "Thiết bị Bluetooth" && !ten.Contains("GATT", StringComparison.OrdinalIgnoreCase))
+        {
+            int viTriGatt = ds.FindIndex(t => t.StartsWith(loai, StringComparison.OrdinalIgnoreCase)
+                && t.Contains("GATT", StringComparison.OrdinalIgnoreCase));
+            if (viTriGatt >= 0)
+            {
+                ds[viTriGatt] = ten;
+                return;
+            }
+        }
+
         // Mỗi loại tối đa 2 mẫu (trừ USB lưu trữ vì mỗi ổ đã có trong thẻ ổ đĩa).
         int daCo = ds.Count(t => t.StartsWith(loai, StringComparison.OrdinalIgnoreCase));
         int gioiHan = loai == "USB lưu trữ" ? 1 : 2;
         if (daCo >= gioiHan)
         {
+            // Thiết bị Bluetooth có tên riêng (vd "VXE R1SE+") đáng giá hơn tên
+            // chung chung của lớp HID ("Bluetooth Low Energy GATT...") đã thêm trước.
+            if (loai == "Thiết bị Bluetooth")
+            {
+                int viTri = ds.FindIndex(t => t.StartsWith(loai, StringComparison.OrdinalIgnoreCase)
+                    && t.Contains("GATT", StringComparison.OrdinalIgnoreCase));
+                if (viTri >= 0)
+                {
+                    ds[viTri] = ten;
+                }
+            }
             return;
         }
 
         ds.Add(ten);
-    }
-
-    private static string TaoTenNgoaiVien(string loai, string nhom, string moTa)
-    {
-        if (!LaMoTaChung(moTa) && !string.Equals(moTa, loai, StringComparison.OrdinalIgnoreCase))
-        {
-            return $"{loai} · {moTa}";
-        }
-
-        string ma = LayMaVidPid(nhom);
-        string? nha = LayNhaSanXuat(ma);
-        if (ma.Length > 0)
-        {
-            return nha is null
-                ? $"{loai} ({ma})"
-                : $"{loai} {nha} ({ma})";
-        }
-
-        return loai;
     }
 
     private static string LayMaVidPid(string nhom)
