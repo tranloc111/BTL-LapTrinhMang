@@ -18,13 +18,34 @@
 ```json
 {
   "Database": { "Path": "du-lieu/giamsattuxa.db" },
-  "Server":   { "Address": "127.0.0.1", "DataPort": 9100, "ScreenPort": 9101 },
+  "Server":   { "Address": "127.0.0.1", "DataPort": 9100, "ScreenPort": 9101, "ViewPort": 9102 },
   "Logging":  { "Directory": "nhat-ky" }
 }
 ```
 
 Biến môi trường `GIAMSATTUXA_DB` ghi đè đường dẫn CSDL (hữu ích khi chạy thử nhiều môi trường).
 SQLite bật WAL, `[Server]` và `[Controller]` cùng trỏ một tệp.
+
+### Đổi IP khi máy chủ đang chạy
+
+1. Trên máy chạy Server, mở **Quản trị → Cài đặt hệ thống → Cấu hình Server**.
+2. Chọn IP của card mạng đang hoạt động rồi lưu. Dùng IP LAN để máy khác kết nối.
+   `127.0.0.1` và `::1` chỉ dùng cho kết nối trên cùng máy.
+3. Mở **Ghép nối thiết bị** để xem IP và cổng đang nhận kết nối. Nhập hai giá trị
+   này trên Client khi kết nối lại. Nếu dùng Simulator, truyền `--host` và các cổng
+   `--data-port`, `--screen-port` khi chúng khác mặc định trong tệp.
+
+Server kiểm tra SQLite mỗi giây. Khi cả ba cổng mở được trên IP mới, Server chuyển
+sang địa chỉ đó và giữ các phiên đã kết nối. Nếu cổng bận, **Cài đặt** báo *Chưa áp dụng*
+kèm địa chỉ đang dùng. Server ghi lỗi vào nhật ký và tự thử lại. Khi Server ngừng gửi
+nhịp tim trong 20 giây, **Ghép nối** hiển thị IP đã cấu hình và báo *Gián đoạn*.
+
+`appsettings.json` cung cấp IP và cổng mặc định trước lần lưu đầu tiên và khi khôi phục
+cấu hình Server. Sau khi lưu, Server và Quản trị đọc IP, `DataPort` và `ScreenPort`
+từ SQLite. Khi đổi cổng dữ liệu trong giao diện, cổng màn hình bằng cổng dữ liệu cộng 1
+theo quy ước của Client. `ViewPort` lấy từ tệp và phải khác cả hai cổng trên.
+
+Xem [quyết định về địa chỉ lắng nghe](docs/decisions/0002-dia-chi-may-chu.md).
 
 ## Giao thức TCP
 
@@ -34,11 +55,25 @@ SQLite bật WAL, `[Server]` và `[Controller]` cùng trỏ một tệp.
   `[4 byte độ dài big-endian][access unit H.264 Annex B]`. Bắt tay có
   `CodecManHinh=h264-annexb`, `ChieuRongKhung`, `ChieuCaoKhung`, `KhungHinhGiay`.
   Client cũ bỏ trống codec vẫn gửi JPEG.
-- Cổng xem (`ViewPort`, mặc định `9102`): bắt tay `xem-man-hinh` + `DeviceCode`;
-  phản hồi có codec/kích thước rồi Server chuyển tiếp các khung qua RAM.
-  `theo-doi-du-lieu` trên cùng cổng đăng ký sự kiện `cap-nhat-du-lieu` cho Dashboard.
+- Cổng xem (`ViewPort`, mặc định `9102`) yêu cầu phiên Admin cho cả `xem-man-hinh`
+  và `theo-doi-du-lieu`. Quản trị gửi vé một lần trong `Token` khi bắt tay. Vé gắn với
+  loại yêu cầu và `DeviceCode` nếu xem màn hình. Server trả codec và kích thước sau
+  khi xác thực. Dashboard nhận sự kiện `cap-nhat-du-lieu` trên cùng cổng.
 - Không dùng mã ghép nối cố định. Thiết bị mới vào hàng chờ; Admin duyệt trên Dashboard;
   Server cấp GUID nội bộ + token; token được gửi lại mỗi lần kết nối; hỗ trợ thu hồi.
+
+### Nâng cấp Server và Quản trị
+
+Cập nhật cả hai ứng dụng cùng lúc. Quản trị phiên bản cũ không cấp vé xem. Admin cần
+đổi mật khẩu tạm trước khi xem. Phiên xem có hiệu lực 12 giờ, sau đó cần đăng nhập lại.
+Khi Admin đăng xuất, bị khóa hoặc bị hạ quyền, Server ngắt kết nối xem ở lần kiểm tra
+tiếp theo, thường trong một giây. Operator vẫn nhận các cập nhật Dashboard theo chu kỳ.
+
+Khi nâng cấp SQLite, hệ thống giữ lịch sử cảnh báo của các thiết bị đã xóa trong
+`archived_alerts` và `archived_alert_timeline` đến hết thời hạn lưu. Từ phiên bản này,
+xóa thiết bị cũng xóa các cảnh báo và lịch sử tương ứng.
+
+Xem [quyết định về xác thực cổng xem](docs/decisions/0003-xac-thuc-cong-xem.md).
 
 ## Chạy Client Agent thật
 
@@ -93,8 +128,9 @@ Chỉ các ô của trang đang hiển thị mở luồng video; khi xem lớn, 
 dotnet run --project GiamSatTuXa.MayKhach
 ```
 
-Lần đầu: FormConnection hiện ra → nhập IP `127.0.0.1`, Port `9100` (cổng stream màn hình
-tự suy là `9101`) → bấm **Kết nối**. Trạng thái chuyển sang vàng nhấp nháy + marquee
+Lần đầu, nhập IP và cổng từ **Ghép nối thiết bị** vào FormConnection rồi bấm **Kết nối**.
+Khi chạy cùng máy với cấu hình mặc định, dùng `127.0.0.1` và cổng `9100` (cổng màn hình
+`9101`). Trạng thái chuyển sang vàng nhấp nháy + marquee
 "Đang chờ quản trị viên phê duyệt...". Sang NetMonitorPro duyệt yêu cầu, Agent tự lưu GUID,
 báo xanh và ẩn xuống khay. Lần sau có GUID hợp lệ, Agent tự kết nối ngầm.
 
