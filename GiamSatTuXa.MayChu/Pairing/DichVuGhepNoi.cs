@@ -52,6 +52,17 @@ public sealed class DichVuGhepNoi
         if (!string.IsNullOrWhiteSpace(goiTin.MaYeuCau))
         {
             yeuCau = _yeuCau.Get(goiTin.MaYeuCau);
+            // Mã yêu cầu chỉ hợp lệ với máy đã tạo ra nó: kẻ khác biết MaYeuCau
+            // không thể dùng để lấy pairing token của máy đó.
+            if (yeuCau is not null
+                && !string.Equals(yeuCau.MachineCode, dangKy.MachineCode, StringComparison.Ordinal))
+            {
+                _nhatKy.CanhBao(
+                    $"Bỏ qua MaYeuCau {goiTin.MaYeuCau} không thuộc về máy {dangKy.MachineCode}.",
+                    "Ghép nối",
+                    dangKy.MachineCode);
+                yeuCau = null;
+            }
         }
 
         bool moiTao = false;
