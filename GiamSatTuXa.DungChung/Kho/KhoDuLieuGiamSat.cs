@@ -228,7 +228,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
 
     AlertRecord? IAlertRepository.Get(string code)
     {
-        IReadOnlyList<AlertRecord> ds = GetAlerts("WHERE alert_code = $code LIMIT 1", code);
+        IReadOnlyList<AlertRecord> ds = GetAlerts("LIMIT 1", code);
         return ds.FirstOrDefault();
     }
 
@@ -366,6 +366,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
     {
         using SqliteConnection ketNoi = _database.MoKetNoi();
 
+        machineCode = machineCode.Trim();
         PairingRequestRecord? daCo = GetLatestByMachine(machineCode);
         if (daCo is not null && daCo.State == PairingState.Pending)
         {
@@ -386,7 +387,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
                         'Pending', NULL, NULL, NULL, NULL);
                 """;
             lenh.Parameters.AddWithValue("$id", id);
-            lenh.Parameters.AddWithValue("$machineCode", machineCode.Trim());
+            lenh.Parameters.AddWithValue("$machineCode", machineCode);
             lenh.Parameters.AddWithValue("$machineName", machineName.Trim());
             lenh.Parameters.AddWithValue("$ip", ipAddress ?? string.Empty);
             lenh.Parameters.AddWithValue("$osName", osName ?? string.Empty);
@@ -395,16 +396,18 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
             lenh.Parameters.AddWithValue("$at", SqliteData.Iso(at));
             lenh.ExecuteNonQuery();
         }
-        catch (SqliteException)
+        catch (SqliteException loi) when (loi.SqliteExtendedErrorCode == 2067)
         {
             PairingRequestRecord? daTaoBoiLuongKhac = GetLatestByMachine(machineCode);
             if (daTaoBoiLuongKhac is not null && daTaoBoiLuongKhac.State == PairingState.Pending)
             {
                 return daTaoBoiLuongKhac;
             }
+            throw;
         }
 
-        return ((IPairingRepository)this).Get(id)!;
+        return ((IPairingRepository)this).Get(id)
+            ?? throw new InvalidOperationException("Không tìm thấy yêu cầu ghép nối vừa tạo.");
     }
 
     PairingRequestRecord? IPairingRepository.Get(string id)
@@ -415,9 +418,10 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
 
     public PairingRequestRecord? GetLatestByMachine(string machineCode)
     {
+        // Yêu cầu đang chờ luôn được ưu tiên, kể cả khi đồng hồ vừa bị chỉnh lùi.
         IReadOnlyList<PairingRequestRecord> ds = DocYeuCau(
-            "WHERE machine_code = $machine ORDER BY requested_at DESC LIMIT 1",
-            ("$machine", machineCode));
+            "WHERE machine_code = $machine ORDER BY status = 'Pending' DESC, requested_at DESC, rowid DESC LIMIT 1",
+            ("$machine", machineCode.Trim()));
         return ds.FirstOrDefault();
     }
 
@@ -747,16 +751,16 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
             FROM input_sessions s
             JOIN devices d ON d.code = s.device_code
             WHERE s.started_at >= $from AND s.started_at <= $to
-              AND ($device IS NULL OR s.device_code = $device OR d.display_name LIKE $likeDevice)
-              AND ($user IS NULL OR s.user_name LIKE $likeUser)
+              AND ($device IS NULL OR s.device_code = $device OR d.display_name LIKE $likeDevice ESCAPE '!')
+              AND ($user IS NULL OR s.user_name LIKE $likeUser ESCAPE '!')
             ORDER BY s.started_at DESC LIMIT 2000;
             """;
         lenh.Parameters.AddWithValue("$from", SqliteData.Iso(from));
         lenh.Parameters.AddWithValue("$to", SqliteData.Iso(to));
         lenh.Parameters.AddWithValue("$device", string.IsNullOrWhiteSpace(deviceCode) ? DBNull.Value : deviceCode);
-        lenh.Parameters.AddWithValue("$likeDevice", string.IsNullOrWhiteSpace(deviceCode) ? DBNull.Value : $"%{deviceCode}%");
+        lenh.Parameters.AddWithValue("$likeDevice", SqliteData.MauTimKiem(deviceCode));
         lenh.Parameters.AddWithValue("$user", string.IsNullOrWhiteSpace(userName) ? DBNull.Value : userName);
-        lenh.Parameters.AddWithValue("$likeUser", string.IsNullOrWhiteSpace(userName) ? DBNull.Value : $"%{userName}%");
+        lenh.Parameters.AddWithValue("$likeUser", SqliteData.MauTimKiem(userName));
 
         using SqliteDataReader doc = lenh.ExecuteReader();
         while (doc.Read())
@@ -956,14 +960,14 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
             FROM activity_samples a
             JOIN devices d ON d.code = a.device_code
             WHERE a.observed_at >= $from AND a.observed_at <= $to
-              AND ($device IS NULL OR a.device_code = $device OR d.display_name LIKE $likeDevice)
+              AND ($device IS NULL OR a.device_code = $device OR d.display_name LIKE $likeDevice ESCAPE '!')
             ORDER BY a.observed_at DESC, a.id DESC
             LIMIT $limit;
             """;
         lenh.Parameters.AddWithValue("$from", SqliteData.Iso(from));
         lenh.Parameters.AddWithValue("$to", SqliteData.Iso(to));
         lenh.Parameters.AddWithValue("$device", string.IsNullOrWhiteSpace(deviceCode) ? DBNull.Value : deviceCode);
-        lenh.Parameters.AddWithValue("$likeDevice", string.IsNullOrWhiteSpace(deviceCode) ? DBNull.Value : $"%{deviceCode.Trim()}%");
+        lenh.Parameters.AddWithValue("$likeDevice", SqliteData.MauTimKiem(deviceCode));
         lenh.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 5000));
 
         using SqliteDataReader doc = lenh.ExecuteReader();
@@ -1136,7 +1140,11 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
                    s.ended_at, s.status, s.viewer
             FROM screen_sessions s
             JOIN devices d ON d.code = s.device_code
-            ORDER BY s.started_at DESC LIMIT 500;
+            WHERE s.status = 'Sharing' OR s.rowid IN (
+                SELECT rowid FROM screen_sessions WHERE status = 'Ended'
+                ORDER BY started_at DESC LIMIT 500
+            )
+            ORDER BY s.started_at DESC;
             """;
         using SqliteDataReader doc = lenh.ExecuteReader();
         while (doc.Read())
@@ -1237,16 +1245,19 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
     /// Dọn các phiên "đang chia sẻ" còn sót lại của thiết bị đã Offline (do Client bị
     /// tắt đột ngột trước khi kịp đóng phiên). Chạy định kỳ ở vòng heartbeat.
     /// </summary>
-    public int EndSharingSessionsOfOfflineDevices()
+    public int EndSharingSessionsOfOfflineDevices(DateTime? startedBefore = null)
     {
         using SqliteConnection ketNoi = _database.MoKetNoi();
         using var lenh = ketNoi.CreateCommand();
         lenh.CommandText = """
             UPDATE screen_sessions SET ended_at = $at, status = 'Ended'
             WHERE status = 'Sharing'
-              AND device_code IN (SELECT code FROM devices WHERE status = 'Offline');
+              AND (device_code IN (SELECT code FROM devices WHERE allowed = 0)
+                   OR (($before IS NULL OR started_at < $before)
+                       AND device_code IN (SELECT code FROM devices WHERE status = 'Offline')));
             """;
         lenh.Parameters.AddWithValue("$at", SqliteData.Iso(DateTime.Now));
+        lenh.Parameters.AddWithValue("$before", startedBefore is null ? DBNull.Value : SqliteData.Iso(startedBefore.Value));
         return lenh.ExecuteNonQuery();
     }
 
@@ -1343,7 +1354,10 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
     {
         using SqliteConnection ketNoi = _database.MoKetNoi();
         using var lenh = ketNoi.CreateCommand();
-        lenh.CommandText = "DELETE FROM screen_frames WHERE captured_at < $olderThan; DELETE FROM screen_sessions WHERE started_at < $olderThan;";
+        lenh.CommandText = """
+            DELETE FROM screen_frames WHERE captured_at < $olderThan;
+            DELETE FROM screen_sessions WHERE status = 'Ended' AND ended_at < $olderThan;
+            """;
         lenh.Parameters.AddWithValue("$olderThan", SqliteData.Iso(olderThan));
         lenh.ExecuteNonQuery();
     }
@@ -1375,14 +1389,16 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
 
     // ---------------- Server status ----------------
 
-    public void Heartbeat(DateTime startedAt, DateTime heartbeatAt, string version, int dataPort, int screenPort)
+    public void Heartbeat(DateTime startedAt, DateTime heartbeatAt, string version, string address, int dataPort, int screenPort)
     {
         using SqliteConnection ketNoi = _database.MoKetNoi();
         using var lenh = ketNoi.CreateCommand();
         lenh.CommandText = """
-            INSERT INTO server_status(id, started_at, heartbeat_at, version, data_port, screen_port)
-            VALUES (1, $started, $heartbeat, $version, $dataPort, $screenPort)
+            INSERT INTO server_status(id, started_at, heartbeat_at, version, address, data_port, screen_port)
+            VALUES (1, $started, $heartbeat, $version, $address, $dataPort, $screenPort)
             ON CONFLICT(id) DO UPDATE SET
+                address = excluded.address,
+                started_at = excluded.started_at,
                 heartbeat_at = excluded.heartbeat_at,
                 version = excluded.version,
                 data_port = excluded.data_port,
@@ -1391,6 +1407,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
         lenh.Parameters.AddWithValue("$started", SqliteData.Iso(startedAt));
         lenh.Parameters.AddWithValue("$heartbeat", SqliteData.Iso(heartbeatAt));
         lenh.Parameters.AddWithValue("$version", version);
+        lenh.Parameters.AddWithValue("$address", address);
         lenh.Parameters.AddWithValue("$dataPort", dataPort);
         lenh.Parameters.AddWithValue("$screenPort", screenPort);
         lenh.ExecuteNonQuery();
@@ -1400,7 +1417,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
     {
         using SqliteConnection ketNoi = _database.MoKetNoi();
         using var lenh = ketNoi.CreateCommand();
-        lenh.CommandText = "SELECT heartbeat_at, version, data_port, screen_port FROM server_status WHERE id = 1;";
+        lenh.CommandText = "SELECT heartbeat_at, version, data_port, screen_port, address FROM server_status WHERE id = 1;";
         using SqliteDataReader doc = lenh.ExecuteReader();
         if (!doc.Read())
         {
@@ -1408,11 +1425,12 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
         }
 
         DateTime heartbeat = SqliteData.DocThoiGian(doc.GetValue(0));
+        bool running = DateTime.Now - heartbeat < TimeSpan.FromSeconds(20);
         return new ServerInfoRecord(
-            fallbackAddress,
-            doc.GetInt32(2),
-            doc.GetInt32(3),
-            DateTime.Now - heartbeat < TimeSpan.FromSeconds(20),
+            running ? SqliteData.Chuoi(doc.GetValue(4), fallbackAddress) : fallbackAddress,
+            running ? doc.GetInt32(2) : fallbackDataPort,
+            running ? doc.GetInt32(3) : fallbackScreenPort,
+            running,
             SqliteData.Chuoi(doc.GetValue(1), PhienBanMacDinh),
             heartbeat);
     }
