@@ -3,11 +3,11 @@ using GiamSatTuXa.DungChung.GiaoThuc;
 
 namespace GiamSatTuXa.MayKhach.Networking;
 
-/// <summary>Desktop Duplication qua FFmpeg, H.264 không B-frame, IDR mỗi giây, 60 FPS.</summary>
+/// <summary>Desktop Duplication qua FFmpeg, H.264 không B-frame, IDR mỗi giây, 30 FPS.</summary>
 public sealed class NguonVideoManHinh : IAsyncDisposable
 {
-    /// <summary>Tần suất chụp mã hóa (ddagrab) — đo thực tế 58–59 khung/giây trên máy chuẩn.</summary>
-    public const int SoKhungGiay = 60;
+    /// <summary>Tần suất chụp mã hóa (ddagrab) — 30 khung/giây, đủ mượt cho màn hình chia sẻ và nhẹ hơn cho máy yếu/mạng yếu.</summary>
+    public const int SoKhungGiay = 30;
 
     private readonly TienTrinhVideo _tienTrinh;
     private readonly IAsyncEnumerator<byte[]> _khung;
@@ -80,7 +80,7 @@ public sealed class NguonVideoManHinh : IAsyncDisposable
             "-hide_banner", "-loglevel", "warning", "-nostdin",
             "-f", "lavfi", "-i", $"ddagrab=framerate={SoKhungGiay}:draw_mouse=1",
             "-vf", $"hwdownload,format=bgra,scale={kichThuoc.Width}:{kichThuoc.Height}:flags=fast_bilinear,format=nv12",
-            "-an", "-c:v", boMaHoa, "-b:v", "5000k", "-g", SoKhungGiay.ToString(), "-bf", "0"
+            "-an", "-c:v", boMaHoa, "-b:v", "2500k", "-g", SoKhungGiay.ToString(), "-bf", "0"
         };
         args.AddRange(boMaHoa switch
         {
