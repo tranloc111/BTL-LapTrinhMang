@@ -12,6 +12,7 @@ public partial class UcGhepNoiThietBi : UcTrangCoBan, ITimKiemNhanh
     private readonly PhienNguoiDung _phien;
     private readonly bool _coQuyenDuyet;
     private readonly Button _btnLamMoi = UiTheme.TaoNutPhu("Làm mới");
+    private ThongTinMayChu? _mayChu;
     private IReadOnlyList<YeuCauGhepNoi> _tatCa = Array.Empty<YeuCauGhepNoi>();
     private string _tuKhoa = string.Empty;
 
@@ -53,18 +54,19 @@ public partial class UcGhepNoiThietBi : UcTrangCoBan, ITimKiemNhanh
         _btnLamMoi.Click += BtnLamMoi_Click;
     }
 
-    private void CapNhatMayChu()
+    internal void CapNhatMayChu(ThongTinMayChu mayChu)
     {
-        ThongTinMayChu mayChu = KhoDichVu.GiamSat.LayThongTinMayChu();
+        if (_mayChu == mayChu) return;
+        _mayChu = mayChu;
 
         // Kích thước đặt sau khi form đã auto-scale để tránh nhân đôi theo DPI.
         _btnLamMoi.Size = new Size(LogicalToDeviceUnits(88), LogicalToDeviceUnits(40));
 
         layoutMayChu.SuspendLayout();
-        layoutMayChu.Controls.Clear();
+        foreach (var the in layoutMayChu.Controls.OfType<BoGocPanel>().ToArray()) the.Dispose();
         layoutMayChu.Controls.Add(TaoTheThongTin(
             "Địa chỉ IP Server", mayChu.DiaChiIp, "maychu", UiTheme.XanhDam,
-            "Địa chỉ máy chủ kết nối"), 0, 0);
+            mayChu.DangChay ? "IP đang lắng nghe" : "IP đã cấu hình"), 0, 0);
         layoutMayChu.Controls.Add(TaoTheThongTin(
             "Cổng kết nối", mayChu.Cong.ToString(), "khoa", UiTheme.Xanh,
             $"Máy chủ v{mayChu.PhienBan}"), 1, 0);
@@ -74,7 +76,7 @@ public partial class UcGhepNoiThietBi : UcTrangCoBan, ITimKiemNhanh
             mayChu.DangChay ? "tich" : "canhbao",
             mayChu.DangChay ? UiTheme.XanhLa : UiTheme.Do,
             mayChu.DangChay ? "Sẵn sàng nhận yêu cầu ghép nối" : "Kiểm tra dịch vụ Server Controller"), 2, 0);
-        layoutMayChu.Controls.Add(_btnLamMoi, 3, 0);
+        if (_btnLamMoi.Parent is null) layoutMayChu.Controls.Add(_btnLamMoi, 3, 0);
         layoutMayChu.ResumeLayout();
     }
 
@@ -240,7 +242,7 @@ public partial class UcGhepNoiThietBi : UcTrangCoBan, ITimKiemNhanh
 
     private void TaiLai()
     {
-        CapNhatMayChu();
+        CapNhatMayChu(KhoDichVu.GiamSat.LayThongTinMayChu());
         _tatCa = KhoDichVu.GiamSat.LayYeuCauGhepNoi();
 
         int choDuyet = _tatCa.Count(y => y.TrangThai == TrangThaiGhepNoi.ChoDuyet);
