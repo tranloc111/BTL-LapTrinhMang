@@ -39,7 +39,7 @@ public partial class FrmMain : Form
             new("Thiết bị", "ghep-noi", "Ghép nối thiết bị", "ghepnoi", p => new UcGhepNoiThietBi(p), QuyenHan.DuyetGhepNoi),
             new("Thiết bị", "phan-cung", "Thông tin phần cứng", "phan-cung", p => new UcThongTinPhanCung(), _ => true),
             new("Giám sát", "tai-nguyen", "Giám sát tài nguyên", "tainguyen", p => new UcGiamSatTaiNguyen(), _ => true),
-            new("Giám sát", "man-hinh", "Giám sát màn hình", "man-hinh", p => new UcGiamSatManHinh(p), _ => true),
+            new("Giám sát", "man-hinh", "Giám sát màn hình", "man-hinh", p => new UcGiamSatManHinh(p), QuyenHan.XemGiamSat),
             new("Giám sát", "tien-trinh", "Tiến trình và mạng", "tiendo", p => new UcTienTrinhVaMang(), _ => true),
             new("Giám sát", "hoat-dong", "Hoạt động người dùng", "nguoidung", p => new UcHoatDongNguoiDung(), _ => true),
             new("Giám sát", "go-phim", "Lịch sử gõ phím", "nhaplieu", p => new UcLichSuGoPhim(p), _ => true),
@@ -72,7 +72,7 @@ public partial class FrmMain : Form
         // Nhận sự kiện "vừa có dữ liệu mới" từ Server để màn hình đang mở làm mới
         // tức thời, thay vì chỉ chờ chu kỳ timer.
         DichVuCapNhatTrucTiep.HienTai.CoDuLieuMoi += KhiCoDuLieuMoi;
-        DichVuCapNhatTrucTiep.HienTai.BatDau();
+        if (QuyenHan.XemGiamSat(_phien.VaiTro)) DichVuCapNhatTrucTiep.HienTai.BatDau();
 
         KhoDichVu.CauHinh.ThayDoi += CauHinh_ThayDoi;
         FormClosed += (_, _) => KhoDichVu.CauHinh.ThayDoi -= CauHinh_ThayDoi;
@@ -80,6 +80,7 @@ public partial class FrmMain : Form
         {
             DichVuCapNhatTrucTiep.HienTai.CoDuLieuMoi -= KhiCoDuLieuMoi;
             DichVuCapNhatTrucTiep.HienTai.Dung();
+            KhoDichVuDungChung.DongPhienXem();
         };
     }
 
@@ -350,7 +351,12 @@ public partial class FrmMain : Form
 
     private void TimerTrangThai_Tick(object? sender, EventArgs e)
     {
-        _chiBao.DangChay = KhoDichVu.GiamSat.MayChuDangChay;
+        ThongTinMayChu mayChu = KhoDichVu.GiamSat.LayThongTinMayChu();
+        _chiBao.DangChay = mayChu.DangChay;
+        if (_ucHienTai is UcGhepNoiThietBi ghepNoi) ghepNoi.CapNhatMayChu(mayChu);
+        if (_ucHienTai is UcCaiDatHeThong caiDat) caiDat.CapNhatMayChu(mayChu);
+        if (!DichVuCapNhatTrucTiep.HienTai.DangKetNoi)
+            (_ucHienTai as ICapNhatTrucTiep)?.KhiCoDuLieuMoi();
         CapNhatChuong();
     }
 
