@@ -262,8 +262,8 @@ public interface IScreenRepository
     /// <summary>Kết thúc mọi phiên "đang chia sẻ" của các thiết bị chỉ định (Client ngắt stream).</summary>
     int EndSharingSessions(IReadOnlyCollection<string> deviceCodes);
 
-    /// <summary>Kết thúc các phiên "đang chia sẻ" còn treo của thiết bị đã Offline.</summary>
-    int EndSharingSessionsOfOfflineDevices();
+    /// <summary>Dọn phiên Offline mở trước mốc chỉ định và mọi phiên bị thu hồi quyền.</summary>
+    int EndSharingSessionsOfOfflineDevices(DateTime? startedBefore = null);
 
     /// <summary>Kết thúc toàn bộ phiên "đang chia sẻ" (dùng khi Server vừa khởi động lại).</summary>
     int EndAllSharingSessions();
@@ -279,7 +279,7 @@ public interface IScreenRepository
 
 public interface IServerStatusRepository
 {
-    void Heartbeat(DateTime startedAt, DateTime heartbeatAt, string version, int dataPort, int screenPort);
+    void Heartbeat(DateTime startedAt, DateTime heartbeatAt, string version, string address, int dataPort, int screenPort);
 
     ServerInfoRecord Get(string fallbackAddress, int fallbackDataPort, int fallbackScreenPort);
 }
