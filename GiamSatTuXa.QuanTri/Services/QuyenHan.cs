@@ -5,7 +5,7 @@ namespace GiamSatTuXa.QuanTri.Services;
 /// </summary>
 public static class QuyenHan
 {
-    public static bool XemGiamSat(VaiTro vaiTro) => true;
+    public static bool XemGiamSat(VaiTro vaiTro) => vaiTro == VaiTro.Admin;
 
     public static bool XuLyCanhBao(VaiTro vaiTro) => true;
 
