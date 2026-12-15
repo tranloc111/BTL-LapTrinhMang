@@ -20,9 +20,9 @@ public sealed class QuanLyLuuTru
         _xuLy = new TelemetryIngestionService(kho.ThietBi, kho.GiamSat, kho.GiamSat, kho.GiamSat);
     }
 
-    public void GhiNhipTim(int congDuLieu, int congManHinh, string phienBan)
+    public void GhiNhipTim(string diaChi, int congDuLieu, int congManHinh, string phienBan)
     {
-        _kho.GiamSat.Heartbeat(_khoiDong, DateTime.Now, phienBan, congDuLieu, congManHinh);
+        _kho.GiamSat.Heartbeat(_khoiDong, DateTime.Now, phienBan, diaChi, congDuLieu, congManHinh);
     }
 
     public IReadOnlyList<string> XacDinhOffline(SystemConfiguration cauHinh)
@@ -30,12 +30,13 @@ public sealed class QuanLyLuuTru
         DateTime nguong = DateTime.Now.AddMinutes(-Math.Clamp(cauHinh.OfflineMinutes, 1, 1440));
         IReadOnlyList<string> ds = _kho.ThietBi.MarkOffline(nguong);
 
-        // Thiết bị vừa/đã Offline thì không còn stream màn hình: đóng mọi phiên "đang
-        // chia sẻ" còn treo để Quản trị không hiển thị nhầm máy đã mất kết nối.
-        _kho.GiamSat.EndSharingSessionsOfOfflineDevices();
+        // Máy mới duyệt vẫn là Offline nếu hình đến trước gói dữ liệu đầu tiên.
+        // Chỉ dọn phiên còn treo sau ngưỡng heartbeat, trừ khi đã thu hồi quyền.
+        _kho.GiamSat.EndSharingSessionsOfOfflineDevices(nguong);
 
         if (ds.Count > 0)
         {
+            _kho.GiamSat.EndSharingSessions(ds);
             _xuLy.TaoCanhBaoOffline(ds, DateTime.Now);
         }
 
@@ -49,6 +50,7 @@ public sealed class QuanLyLuuTru
             return false;
         }
 
+        _kho.GiamSat.EndSharingSessions([maThietBi]);
         _xuLy.TaoCanhBaoOffline(new[] { maThietBi }, DateTime.Now);
         return true;
     }
