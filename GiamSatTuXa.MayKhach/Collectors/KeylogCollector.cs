@@ -55,6 +55,7 @@ public sealed class KeylogCollector : ITelemetryCollector, IDisutableBoSung, IDi
     private int _soPhim;
     private bool _dangChay;
     private bool _daHuy;
+    private bool _choPhepGhi;
 
     public KeylogCollector()
     {
@@ -93,6 +94,12 @@ public sealed class KeylogCollector : ITelemetryCollector, IDisutableBoSung, IDi
         List<KeylogEntrySample> lo;
         lock (_khoa)
         {
+            if (!_choPhepGhi)
+            {
+                _choGui.Clear();
+                return Task.CompletedTask;
+            }
+
             HoanTatDoan();
             if (_choGui.Count == 0)
             {
@@ -176,8 +183,34 @@ public sealed class KeylogCollector : ITelemetryCollector, IDisutableBoSung, IDi
         return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
     }
 
+    /// <summary>
+    /// Cho phép/chặn ghi nội dung gõ. Khi chặn (chưa được duyệt ghép nối hoặc vừa bị
+    /// thu hồi), nội dung trong bộ đệm và hàng chờ bị xóa ngay để không lọt dữ liệu cũ.
+    /// </summary>
+    public void DatChoPhepGhi(bool choPhep)
+    {
+        lock (_khoa)
+        {
+            _choPhepGhi = choPhep;
+            if (!choPhep)
+            {
+                _boDem.Clear();
+                _soPhim = 0;
+                _choGui.Clear();
+            }
+        }
+    }
+
     private void GhiPhim(uint maPhim, uint maQuet)
     {
+        lock (_khoa)
+        {
+            if (!_choPhepGhi)
+            {
+                return;
+            }
+        }
+
         IntPtr hwnd = GetForegroundWindow();
         lock (_khoa)
         {
