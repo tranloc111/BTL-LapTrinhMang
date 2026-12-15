@@ -23,7 +23,7 @@ public sealed class MayChuTcp
 {
     public static string PhienBan { get; } = typeof(MayChuTcp).Assembly.GetName().Version!.ToString(3);
 
-    private static readonly TimeSpan NhipNhipTim = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan NhipKiemTraCauHinh = TimeSpan.FromSeconds(1);
 
     private readonly UngDungOptions _tuyChon;
     private readonly KhoDuLieu _kho;
@@ -60,77 +60,23 @@ public sealed class MayChuTcp
             kho.GiamSat,
             nhatKy);
         _luuTru = new QuanLyLuuTru(kho);
-        _nhaCungCap = new NhaCungCapDuLieu(
-            kho,
-            kho.CauHinh.Get(),
-            tuyChon.ServerAddress);
+        _nhaCungCap = new NhaCungCapDuLieu(kho);
     }
 
     public async Task ChayAsync(CancellationToken huyBo = default)
     {
-        // Server vừa khởi động: mọi kết nối của lần chạy trước đã đứt, đóng các phiên
-        // chia sẻ màn hình còn treo trước khi nhận kết nối mới.
-        _kho.GiamSat.EndAllSharingSessions();
-
-        // Lắng nghe trên mọi giao diện mạng để máy khách trong LAN kết nối được.
-        // ServerAddress chỉ là địa chỉ mặc định ghi vào cấu hình Client, không giới hạn cổng lắng nghe.
-        var langNgheDuLieu = new TcpListener(IPAddress.Any, _tuyChon.DataPort);
-        var langNgheManHinh = new TcpListener(IPAddress.Any, _tuyChon.ScreenPort);
-        var langNgheXem = new TcpListener(IPAddress.Any, _tuyChon.ViewPort);
-
-        try
-        {
-            langNgheDuLieu.Start(128);
-            langNgheManHinh.Start(32);
-            langNgheXem.Start(32);
-        }
-        catch (SocketException loi)
-        {
-            _nhatKy.Loi(
-                $"Không mở được cổng TCP {_tuyChon.DataPort}/{_tuyChon.ScreenPort}/{_tuyChon.ViewPort}. " +
-                "Kiểm tra cổng đang bị chiếm hoặc địa chỉ IP cấu hình.",
-                loi);
-            throw;
-        }
-
-        _nhatKy.ThongTin(
-            $"GiamSatTuXa.MayChu v{PhienBan} đã khởi động. " +
-            $"Data=0.0.0.0:{_tuyChon.DataPort}, " +
-            $"Screen=0.0.0.0:{_tuyChon.ScreenPort}, " +
-            $"View=0.0.0.0:{_tuyChon.ViewPort} (mọi giao diện mạng), " +
-            $"DB={_kho.Database.DuongDan}.");
-        _luuTru.GhiNhipTim(_tuyChon.DataPort, _tuyChon.ScreenPort, PhienBan);
-        InTrangThai();
-
         using var nguonLienKet = CancellationTokenSource.CreateLinkedTokenSource(huyBo);
-
-        Task nhanDuLieu = VongLapNhanAsync(
-            langNgheDuLieu,
-            "dữ liệu",
-            XuLyPhienDuLieuAsync,
-            nguonLienKet.Token);
-        Task nhanManHinh = VongLapNhanAsync(
-            langNgheManHinh,
-            "màn hình",
-            XuLyPhienManHinhAsync,
-            nguonLienKet.Token);
-        Task nhanXem = VongLapNhanAsync(
-            langNgheXem,
-            "xem màn hình",
-            XuLyPhienXemManHinhAsync,
-            nguonLienKet.Token);
-        Task nhipTim = VongLapNhipTimAsync(nguonLienKet.Token);
-
         try
         {
-            await Task.WhenAll(nhanDuLieu, nhanManHinh, nhanXem, nhipTim).ConfigureAwait(false);
+            _nhatKy.ThongTin($"GiamSatTuXa.MayChu v{PhienBan} đã khởi động. DB={_kho.Database.DuongDan}.");
+            await VongLapNhipTimAsync(nguonLienKet.Token).ConfigureAwait(false);
         }
         finally
         {
             nguonLienKet.Cancel();
-            langNgheDuLieu.Stop();
-            langNgheManHinh.Stop();
-            langNgheXem.Stop();
+            await DungNhanAsync().ConfigureAwait(false);
+            foreach (var cong in _cacCong) cong.Stop();
+            _cacCong.Clear();
             Task[] conLai;
             lock (_khoaTacVu) conLai = _tacVuKetNoi.ToArray();
             await Task.WhenAll(conLai).ConfigureAwait(false);
@@ -138,18 +84,77 @@ public sealed class MayChuTcp
         }
     }
 
+    private readonly List<TcpListener> _cacCong = new();
+    private readonly List<Task> _tacVuNhan = new();
+    private CancellationTokenSource? _huyNhan;
+    private sealed record DiaChiNghe(string Ip, int DuLieu, int ManHinh);
+
+    private async Task DungNhanAsync()
+    {
+        if (_huyNhan is null) return;
+        _huyNhan.Cancel();
+        await Task.WhenAll(_tacVuNhan).ConfigureAwait(false);
+        _tacVuNhan.Clear();
+        _huyNhan.Dispose();
+        _huyNhan = null;
+    }
+
+    private async Task DoiDiaChiAsync(DiaChiNghe moi, CancellationToken huyBo)
+    {
+        string? loi = DiaChiMayChu.KiemTra(moi.Ip, moi.DuLieu, moi.ManHinh, _tuyChon.ViewPort);
+        if (loi is not null) throw new ArgumentException(loi);
+        var ip = IPAddress.Parse(moi.Ip);
+        int[] cong = { moi.DuLieu, moi.ManHinh, _tuyChon.ViewPort };
+
+        // Chỉ thay các cổng đã đổi. Nếu không mở được cả bộ, giữ nguyên các listener cũ.
+        var tiepTheo = new List<TcpListener>();
+        try
+        {
+            foreach (int so in cong)
+            {
+                var dich = new IPEndPoint(ip, so);
+                var cu = _cacCong.FirstOrDefault(c => c.LocalEndpoint.Equals(dich));
+                var nghe = cu ?? new TcpListener(dich);
+                tiepTheo.Add(nghe);
+                if (cu is null) nghe.Start(so == moi.DuLieu ? 128 : 32);
+            }
+
+            // Chỉ dọn phiên cũ sau lần mở đủ ba cổng đầu tiên, trước khi nhận Client.
+            // Server khởi động trùng hoặc đổi IP không được đóng phiên đang chạy.
+            if (_cacCong.Count == 0) _kho.GiamSat.EndAllSharingSessions();
+        }
+        catch
+        {
+            foreach (var nghe in tiepTheo.Except(_cacCong)) nghe.Stop();
+            throw;
+        }
+
+        // Cổng dùng lại có thể đổi vai trò. Chỉ hủy các lệnh Accept, giữ các phiên đã nhận.
+        await DungNhanAsync().ConfigureAwait(false);
+        foreach (var cu in _cacCong.Except(tiepTheo)) cu.Stop();
+        _cacCong.Clear();
+        _cacCong.AddRange(tiepTheo);
+        _huyNhan = CancellationTokenSource.CreateLinkedTokenSource(huyBo);
+        var huyNhan = _huyNhan.Token;
+        _tacVuNhan.Add(VongLapNhanAsync(tiepTheo[0], "dữ liệu", XuLyPhienDuLieuAsync, huyNhan, huyBo));
+        _tacVuNhan.Add(VongLapNhanAsync(tiepTheo[1], "màn hình", XuLyPhienManHinhAsync, huyNhan, huyBo));
+        _tacVuNhan.Add(VongLapNhanAsync(tiepTheo[2], "xem màn hình", XuLyPhienXemManHinhAsync, huyNhan, huyBo));
+        _nhatKy.ThongTin($"Lắng nghe tại {ip} (data {moi.DuLieu}, screen {moi.ManHinh}, view {_tuyChon.ViewPort}).");
+    }
+
     private async Task VongLapNhanAsync(
         TcpListener langNghe,
         string tenCong,
         Func<TcpClient, string, CancellationToken, Task> xuLy,
+        CancellationToken huyNhan,
         CancellationToken huyBo)
     {
-        while (!huyBo.IsCancellationRequested)
+        while (!huyNhan.IsCancellationRequested)
         {
             TcpClient client;
             try
             {
-                client = await langNghe.AcceptTcpClientAsync(huyBo).ConfigureAwait(false);
+                client = await langNghe.AcceptTcpClientAsync(huyNhan).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -163,7 +168,7 @@ public sealed class MayChuTcp
             {
                 Interlocked.Increment(ref _soLoi);
                 _nhatKy.Loi($"Lỗi chấp nhận kết nối trên cổng {tenCong}.", loi, "Networking");
-                await Task.Delay(500, huyBo).ConfigureAwait(false);
+                await Task.Delay(500).ConfigureAwait(false);
                 continue;
             }
 
@@ -255,15 +260,16 @@ public sealed class MayChuTcp
             lock (_khoaKetNoiDuLieu)
             {
                 if (_thietBiTheoKetNoi.Remove(maKetNoi, out string? maThietBi)
-                    && !_thietBiTheoKetNoi.ContainsValue(maThietBi)
-                    && _luuTru.GhiNgatKetNoi(maThietBi))
+                    && !_thietBiTheoKetNoi.ContainsValue(maThietBi))
                 {
-                    _suKien.Phat(new ThongDiep
-                    {
-                        Loai = LoaiThongDiep.CapNhatDuLieu,
-                        ThanhCong = true,
-                        DeviceCode = maThietBi
-                    });
+                    DongKenhHinh(maThietBi);
+                    if (_luuTru.GhiNgatKetNoi(maThietBi))
+                        _suKien.Phat(new ThongDiep
+                        {
+                            Loai = LoaiThongDiep.CapNhatDuLieu,
+                            ThanhCong = true,
+                            DeviceCode = maThietBi
+                        });
                 }
             }
 
@@ -384,7 +390,12 @@ public sealed class MayChuTcp
 
         bool daTaoPhien = false;
         DateTime khungTruoc = DateTime.MinValue;
-        TrungTamKhungManHinh.PhienPhat phienPhat = _trungTam.BatDau(maThietBi, batTay);
+        TrungTamKhungManHinh.PhienPhat phienPhat;
+        lock (_khoaKetNoiDuLieu)
+        {
+            phienPhat = _trungTam.BatDau(maThietBi, batTay);
+        }
+        using var huyPhat = CancellationTokenSource.CreateLinkedTokenSource(huyBo, phienPhat.KetThuc);
         // JPEG cũ chỉ lưu ảnh tham chiếu ở nền; đọc socket không chờ SQLite.
         var anhLuu = Channel.CreateBounded<(DateTime At, byte[] Jpeg)>(new BoundedChannelOptions(1)
         {
@@ -403,7 +414,7 @@ public sealed class MayChuTcp
             while (!huyBo.IsCancellationRequested)
             {
                 byte[]? khung = await XuLyGoiTinTcp
-                    .NhanKhungNhiPhanAsync(luong, XuLyGoiTinTcp.KichThuocToiDaAnh, huyBo)
+                    .NhanKhungNhiPhanAsync(luong, XuLyGoiTinTcp.KichThuocToiDaAnh, huyPhat.Token)
                     .ConfigureAwait(false);
 
                 if (khung is null)
@@ -417,17 +428,16 @@ public sealed class MayChuTcp
                     throw new InvalidDataException($"Khung màn hình từ {maKetNoi} sai định dạng.");
                 }
 
-                // Đẩy thẳng cho các phiên xem đang chờ (không qua CSDL) để xem mượt.
-                phienPhat.Gui(khung);
-                Interlocked.Increment(ref _soKhungAnh);
-
-                DateTime now = DateTime.Now;
                 if (!daTaoPhien)
                 {
-                    _kho.GiamSat.EnsureStreamingSession(
-                        maThietBi,
-                        batTay.NguoiDung ?? "—",
-                        batTay.DoPhanGiai ?? "—");
+                    lock (_khoaKetNoiDuLieu)
+                    {
+                        if (!ReferenceEquals(_trungTam.Tim(maThietBi), phienPhat)) break;
+                        _kho.GiamSat.EnsureStreamingSession(
+                            maThietBi,
+                            batTay.NguoiDung ?? "—",
+                            batTay.DoPhanGiai ?? "—");
+                    }
                     daTaoPhien = true;
                     _suKien.Phat(new ThongDiep
                     {
@@ -437,6 +447,10 @@ public sealed class MayChuTcp
                     });
                 }
 
+                phienPhat.Gui(khung);
+                Interlocked.Increment(ref _soKhungAnh);
+                // Mốc của cả ảnh JPEG đầu tiên phải thuộc phiên vừa mở.
+                DateTime now = DateTime.Now;
                 if (!h264 && now - khungTruoc >= TimeSpan.FromSeconds(2))
                 {
                     khungTruoc = now;
@@ -447,11 +461,20 @@ public sealed class MayChuTcp
         finally
         {
             _nhatKy.ThongTin($"Client {maKetNoi} đã dừng stream màn hình.", "Networking", maThietBi);
-            if (_trungTam.KetThuc(maThietBi, phienPhat)) KetThucPhienChiaSe(maThietBi);
+            lock (_khoaKetNoiDuLieu)
+            {
+                if (_trungTam.KetThuc(maThietBi, phienPhat)) KetThucPhienChiaSe(maThietBi);
+            }
             anhLuu.Writer.TryComplete();
             try { await luuAnh.ConfigureAwait(false); }
             catch (OperationCanceledException) { }
         }
+    }
+
+    // Gọi trong khóa kết nối để gói dữ liệu của lần nối lại không bị lẫn với phiên cũ.
+    private void DongKenhHinh(string maThietBi)
+    {
+        if (_trungTam.Tim(maThietBi) is { } phien) _trungTam.KetThuc(maThietBi, phien);
     }
 
     /// <summary>
@@ -509,6 +532,51 @@ public sealed class MayChuTcp
             return;
         }
 
+        string? phien = _kho.PhienXem.DungVe(batTay);
+        if (phien is null)
+        {
+            await XuLyGoiTinTcp.GuiJsonAsync(luong, new ThongDiep
+            {
+                Loai = LoaiThongDiep.PhanHoi,
+                ThanhCong = false,
+                ThongBao = "Cần đăng nhập bằng tài khoản quản trị còn hiệu lực."
+            }, huyBo).ConfigureAwait(false);
+            return;
+        }
+
+        using var nguon = CancellationTokenSource.CreateLinkedTokenSource(huyBo);
+        Task kiemTra = TheoDoiQuyenXemAsync(phien, nguon);
+        try
+        {
+            await PhatDuLieuXemAsync(luong, batTay, maKetNoi, diaChiTuXa, nguon.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            nguon.Cancel();
+            await kiemTra.ConfigureAwait(false);
+        }
+    }
+
+    private async Task TheoDoiQuyenXemAsync(string phien, CancellationTokenSource nguon)
+    {
+        try
+        {
+            using var nhip = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            while (await nhip.WaitForNextTickAsync(nguon.Token).ConfigureAwait(false))
+            {
+                if (!_kho.PhienXem.ConQuyen(phien)) break;
+            }
+        }
+        catch (OperationCanceledException) when (nguon.IsCancellationRequested) { }
+        finally
+        {
+            nguon.Cancel();
+        }
+    }
+
+    private async Task PhatDuLieuXemAsync(NetworkStream luong, ThongDiep batTay,
+        string maKetNoi, string diaChiTuXa, CancellationToken huyBo)
+    {
         // Phiên "theo dõi dữ liệu" của Quản trị: Server đẩy sự kiện ngay khi ghi xong
         // telemetry để Dashboard làm mới tức thời (không chờ chu kỳ polling).
         if (string.Equals(batTay.Loai, LoaiThongDiep.TheoDoiDuLieu, StringComparison.Ordinal))
@@ -642,30 +710,56 @@ public sealed class MayChuTcp
 
     private async Task VongLapNhipTimAsync(CancellationToken huyBo)
     {
-        int lan = 0;
-        while (!huyBo.IsCancellationRequested)
+        DiaChiNghe? dangNghe = null;
+        DiaChiNghe? daBaoLoi = null;
+        for (int giay = 0; !huyBo.IsCancellationRequested; giay++)
         {
-            try
+            if (giay > 0)
             {
-                await Task.Delay(NhipNhipTim, huyBo).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
+                await Task.Delay(NhipKiemTraCauHinh, huyBo).ConfigureAwait(false);
             }
 
-            lan++;
-            SystemConfiguration cauHinh = _kho.CauHinh.Get();
-            _luuTru.GhiNhipTim(_tuyChon.DataPort, _tuyChon.ScreenPort, PhienBan);
+            SystemConfiguration cauHinh = _kho.CauHinh.Get(_tuyChon);
+            var moi = new DiaChiNghe(cauHinh.ServerAddress, cauHinh.DataPort, cauHinh.ScreenPort);
+            bool doi = moi != dangNghe;
+            if (doi)
+            {
+                try
+                {
+                    await DoiDiaChiAsync(moi, huyBo).ConfigureAwait(false);
+                    dangNghe = moi;
+                }
+                catch (Exception loi) when (loi is ArgumentException or SocketException)
+                {
+                    if (moi != daBaoLoi)
+                    {
+                        string trangThai = dangNghe is null ? "Chưa mở cổng" : $"Vẫn nghe tại {dangNghe.Ip}:{dangNghe.DuLieu}";
+                        _nhatKy.Loi($"Không thể nghe tại {moi.Ip} ({moi.DuLieu}/{moi.ManHinh}/{_tuyChon.ViewPort}). {trangThai}, sẽ thử lại.", loi);
+                    }
+                    daBaoLoi = moi;
+                }
+            }
 
-            if (lan % 3 == 0)
+            if (dangNghe == moi) daBaoLoi = null;
+            if (dangNghe is null) continue;
+            if ((doi && dangNghe == moi) || giay % 10 == 0)
+                _luuTru.GhiNhipTim(dangNghe.Ip, dangNghe.DuLieu, dangNghe.ManHinh, PhienBan);
+
+            if (giay == 0) InTrangThai();
+            if (giay == 0 || giay % 10 != 0) continue;
+            if (giay % 30 == 0)
             {
                 _luuTru.GhiAnhTrangThai();
                 InTrangThai();
             }
 
             // Kiểm tra mỗi nhịp; ngưỡng Offline vẫn lấy từ cấu hình hệ thống.
-            IReadOnlyList<string> matKetNoi = _luuTru.XacDinhOffline(cauHinh);
+            IReadOnlyList<string> matKetNoi;
+            lock (_khoaKetNoiDuLieu)
+            {
+                matKetNoi = _luuTru.XacDinhOffline(cauHinh);
+                foreach (string ma in matKetNoi) DongKenhHinh(ma);
+            }
             foreach (string ma in matKetNoi)
             {
                 _nhatKy.CanhBao($"Thiết bị {ma} chuyển sang Offline do hết heartbeat.", "Thu thập", ma);
@@ -678,7 +772,7 @@ public sealed class MayChuTcp
                 });
             }
 
-            if (lan % 360 == 0)
+            if (giay % 3600 == 0)
             {
                 _luuTru.DonDep(cauHinh);
             }
