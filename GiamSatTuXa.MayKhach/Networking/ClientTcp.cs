@@ -57,6 +57,7 @@ public sealed class ClientTcp
                 await client.ConnectAsync(_cauHinh.IpAddress, _cauHinh.DataPort, huyBo).ConfigureAwait(false);
                 using NetworkStream luong = client.GetStream();
                 lanThatBai = 0;
+                bool daXacNhan = false;
 
                 while (!huyBo.IsCancellationRequested)
                 {
@@ -80,14 +81,22 @@ public sealed class ClientTcp
                             ?? new ThongDiep { ThanhCong = false, ThongBao = "Server không phản hồi." };
 
                         XuLyPhanHoi?.Invoke(phanHoi);
-                        if (!phanHoi.ThanhCong && phanHoi.TrangThai == "revoked")
+                        if (phanHoi.ThanhCong && phanHoi.Loai == LoaiThongDiep.PhanHoi &&
+                            phanHoi.DeviceCode == _cauHinh.DeviceCode)
                         {
-                            _ghepNoi.DatLai(_cauHinh);
-                            BaoTrangThai(LoaiTrangThai.KetNoiThatBai, "Quyền giám sát đã bị thu hồi.");
+                            if (!daXacNhan)
+                            {
+                                daXacNhan = true;
+                                BaoTrangThai(LoaiTrangThai.DaKetNoi,
+                                    $"Bạn có thể chia sẻ màn hình chính với máy chủ {_cauHinh.IpAddress}.");
+                            }
                         }
-                        else if (!phanHoi.ThanhCong)
+                        else
                         {
-                            BaoTrangThai(LoaiTrangThai.KetNoiThatBai, phanHoi.ThongBao);
+                            daXacNhan = false;
+                            if (phanHoi.TrangThai == "revoked") _ghepNoi.DatLai(_cauHinh);
+                            BaoTrangThai(LoaiTrangThai.KetNoiThatBai, phanHoi.TrangThai == "revoked"
+                                ? "Quyền giám sát đã bị thu hồi." : phanHoi.ThongBao);
                         }
 
                         await ChoGuiAsync(huyBo).ConfigureAwait(false);
@@ -114,9 +123,7 @@ public sealed class ClientTcp
 
                         if (daDuyet)
                         {
-                            BaoTrangThai(
-                                LoaiTrangThai.DaKetNoi,
-                                $"Kết nối thành công — mã thiết bị {_cauHinh.DeviceCode}.");
+                            BaoTrangThai(LoaiTrangThai.DangKetNoi, "Đã ghép nối, đang xác nhận kết nối dữ liệu...");
                         }
                         else if (phanHoi.TrangThai == "rejected")
                         {
