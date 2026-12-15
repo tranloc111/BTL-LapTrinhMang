@@ -1,3 +1,4 @@
+using GiamSatTuXa.DungChung.DichVu;
 using GiamSatTuXa.QuanTri.GiaoDien;
 using GiamSatTuXa.QuanTri.Services;
 
@@ -15,9 +16,10 @@ public partial class UcCaiDatHeThong : UcTrangCoBan
     private readonly List<Button> _nutQuanTri = new();
     private readonly Dictionary<string, Label> _ketQua = new();
 
-    private readonly OTextBox _oIp = new() { GoiY = "Ví dụ: 10.20.1.5" };
-    private readonly NumericUpDown _oCong = TaoSo(1, 65535, 8443);
+    private readonly ComboBox _oIp = new() { DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly NumericUpDown _oCong = TaoSo(1, 65534, 9100);
     private readonly Label _lblDichVu = new();
+    private CauHinhMayChu? _daLuu;
 
     private readonly NumericUpDown _oChuKyGui = TaoSo(1, 3600, 1);
     private readonly NumericUpDown _oChuKyDashboard = TaoSo(1, 300, 1);
@@ -112,15 +114,16 @@ public partial class UcCaiDatHeThong : UcTrangCoBan
         TableLayoutPanel noiDung = TaoKhungThe(
             DichVuCauHinh.NhomMayChu,
             "Cấu hình Server",
-            "Địa chỉ máy chủ điều khiển, cổng TCP/TLS và trạng thái dịch vụ hiện tại.",
+            "Chọn IP LAN để máy khác kết nối. Địa chỉ 127.0.0.1 và ::1 chỉ dùng trên máy này.",
             out Label ketQua);
 
-        _oIp.Width = LogicalToDeviceUnits(260);
-        _oIp.Height = LogicalToDeviceUnits(40);
+        _oIp.Width = LogicalToDeviceUnits(350);
+        _oIp.Font = UiTheme.ChuThuong10;
+        _oIp.DropDown += (_, _) => NapDiaChi(_oIp.Text);
         ThemTruong(noiDung, "Địa chỉ IP của Server", _oIp);
 
         _oCong.Width = LogicalToDeviceUnits(140);
-        ThemTruong(noiDung, "Port TCP/TLS", _oCong);
+        ThemTruong(noiDung, "Cổng dữ liệu TCP", _oCong);
 
         ThemTruong(noiDung, "Trạng thái dịch vụ", _lblDichVu);
 
@@ -482,14 +485,22 @@ public partial class UcCaiDatHeThong : UcTrangCoBan
         }
     }
 
+    private void NapDiaChi(string daChon)
+    {
+        _oIp.Items.Clear();
+        foreach (var ip in DiaChiMayChu.LayDanhSach()) _oIp.Items.Add(ip.ToString());
+        _oIp.SelectedItem = daChon;
+    }
+
     private void TaiLai()
     {
         _dangTai = true;
 
         CauHinhHeThong cauHinh = KhoDichVu.CauHinh.HienTai;
 
-        _oIp.GiaTri = cauHinh.MayChu.DiaChiIp;
-        _oCong.Value = Math.Clamp(cauHinh.MayChu.Cong, 1, 65535);
+        _daLuu = cauHinh.MayChu;
+        NapDiaChi(cauHinh.MayChu.DiaChiIp);
+        _oCong.Value = Math.Clamp(cauHinh.MayChu.Cong, 1, 65534);
 
         _oChuKyGui.Value = Math.Clamp(cauHinh.ThuThap.ChuKyGuiGiay, 1, 3600);
         _oChuKyDashboard.Value = Math.Clamp(cauHinh.ThuThap.ChuKyDashboardGiay, 1, 300);
@@ -526,9 +537,7 @@ public partial class UcCaiDatHeThong : UcTrangCoBan
         _cboKenhThongBao.Enabled = _coQuyen;
         _chkThongBaoThuHoi.Enabled = _coQuyen;
 
-        bool dangChay = KhoDichVu.GiamSat.MayChuDangChay;
-        _lblDichVu.Text = dangChay ? "● Đang chạy" : "● Đã dừng";
-        _lblDichVu.ForeColor = dangChay ? UiTheme.XanhLa : UiTheme.Do;
+        CapNhatMayChu(KhoDichVu.GiamSat.LayThongTinMayChu());
 
         lblThongBao.Text = _coQuyen
             ? $"Cập nhật lần cuối {cauHinh.CapNhatLuc:HH:mm:ss dd/MM/yyyy} bởi {cauHinh.NguoiCapNhat} · "
@@ -537,6 +546,17 @@ public partial class UcCaiDatHeThong : UcTrangCoBan
                 + $"Cập nhật lần cuối {cauHinh.CapNhatLuc:HH:mm:ss dd/MM/yyyy} bởi {cauHinh.NguoiCapNhat}.";
 
         _dangTai = false;
+    }
+
+    internal void CapNhatMayChu(ThongTinMayChu mayChu)
+    {
+        bool choApDung = mayChu.DangChay && _daLuu is not null &&
+            (mayChu.DiaChiIp != _daLuu.DiaChiIp || mayChu.Cong != _daLuu.Cong ||
+             mayChu.CongManHinh != _daLuu.CongManHinh);
+        _lblDichVu.Text = choApDung
+            ? $"● Chưa áp dụng. IP {mayChu.DiaChiIp}, cổng dữ liệu {mayChu.Cong}, màn hình {mayChu.CongManHinh}."
+            : mayChu.DangChay ? "● Đang chạy" : "● Đã dừng";
+        _lblDichVu.ForeColor = choApDung ? UiTheme.Cam : mayChu.DangChay ? UiTheme.XanhLa : UiTheme.Do;
     }
 
     private void LuuNhom(string ma)
@@ -551,10 +571,14 @@ public partial class UcCaiDatHeThong : UcTrangCoBan
         {
             DichVuCauHinh.NhomMayChu => hienTai with
             {
-                MayChu = new CauHinhMayChu(
-                    _oIp.GiaTri.Trim(),
-                    (int)_oCong.Value,
-                    KhoDichVu.GiamSat.MayChuDangChay)
+                MayChu = hienTai.MayChu with
+                {
+                    DiaChiIp = _oIp.Text,
+                    Cong = (int)_oCong.Value,
+                    // Client suy cổng màn hình từ cổng dữ liệu khi nhập cổng mới.
+                    CongManHinh = _oCong.Value == hienTai.MayChu.Cong
+                        ? hienTai.MayChu.CongManHinh : (int)_oCong.Value + 1
+                }
             },
             DichVuCauHinh.NhomThuThap => hienTai with
             {
