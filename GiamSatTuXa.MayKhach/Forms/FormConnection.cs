@@ -35,9 +35,22 @@ public partial class FormConnection : Form
 
     private void NutKetNoi_Click(object? sender, EventArgs e)
     {
+        switch (_agent.TrangThaiHienTai.Loai)
+        {
+            case LoaiTrangThai.DangMoChiaSe:
+            case LoaiTrangThai.DangGiamSatManHinh:
+                _btnKetNoi.Enabled = false;
+                _agent.DungChiaSe();
+                return;
+            case LoaiTrangThai.DaKetNoi:
+            case LoaiTrangThai.LoiManHinh:
+                _agent.BatDauChiaSe();
+                return;
+        }
+
         if (!IPAddress.TryParse(_txtIp.Text.Trim(), out _) ||
             !int.TryParse(_txtPort.Text.Trim(), out int port) ||
-            port is < 1 or > 65535)
+            port is < 1 or > 65534)
         {
             CapNhatTrangThai(new TrangThaiEventArgs(
                 LoaiTrangThai.KetNoiThatBai,
@@ -47,25 +60,21 @@ public partial class FormConnection : Form
 
         _agent.LuuDiaChi(_txtIp.Text, port);
         _agent.BatDauKetNoi();
-        _btnKetNoi.Enabled = false;
-        _btnKetNoi.Text = "Đang kết nối...";
-        _lblTieuDeTrangThai.Text = "Đang kết nối";
-        _lblTrangThai.Text = "Đang kết nối tới Server...";
-        _dotTrangThai.Mau = Color.FromArgb(156, 163, 175);
-        _dotTrangThai.NhipNhay = false;
-        _tienTrinh.Visible = true;
-        CapNhatFooter("Đang kết nối");
     }
 
     private async void NutHuyKetNoi_Click(object? sender, EventArgs e)
     {
         _btnHuyKetNoi.Enabled = false;
+        _btnKetNoi.Enabled = false;
         await _agent.NgatKetNoiAsync().ConfigureAwait(false);
         // NgatKetNoiAsync đã cập nhật UI qua sự kiện trạng thái (Chưa kết nối → ẩn nút Huỷ).
         // Không chạm control trực tiếp sau await: có thể chạy trên luồng nền do ConfigureAwait(false).
     }
 
-    private void NutAn_Click(object? sender, EventArgs e) => Hide();
+    private void NutAn_Click(object? sender, EventArgs e)
+    {
+        if (_agent.TrangThaiHienTai.Loai is not (LoaiTrangThai.DangMoChiaSe or LoaiTrangThai.DangGiamSatManHinh)) Hide();
+    }
 
     private void MenuTrangThai_Click(object? sender, EventArgs e) =>
         _khay.ShowBalloonTip(3000, "Trạng thái kết nối", _lblTrangThai.Text, ToolTipIcon.Info);
@@ -89,7 +98,7 @@ public partial class FormConnection : Form
     private void Agent_CanhBao(object? sender, TrangThaiEventArgs suKien) =>
         BaoUI(() =>
         {
-            if (IsDisposed)
+            if (IsDisposed || _agent.TrangThaiHienTai.Loai is LoaiTrangThai.DangMoChiaSe or LoaiTrangThai.DangGiamSatManHinh or LoaiTrangThai.LoiManHinh)
             {
                 return;
             }
@@ -110,6 +119,8 @@ public partial class FormConnection : Form
 
         _lblTrangThai.Text = suKien.ThongBao;
         CapNhatMucGhepNoi();
+        _txtIp.ReadOnly = _txtPort.ReadOnly = suKien.Loai != LoaiTrangThai.ChuaKetNoi;
+        _btnHuyKetNoi.Enabled = true;
 
         switch (suKien.Loai)
         {
@@ -122,6 +133,7 @@ public partial class FormConnection : Form
                 _btnKetNoi.Text = "Kết nối";
                 _btnAn.Visible = false;
                 _btnHuyKetNoi.Visible = false;
+                DatBieuTuong(SystemIcons.Application, "NetMonitorPro Client Agent — chưa kết nối");
                 CapNhatFooter("Chưa kết nối");
                 break;
 
@@ -132,7 +144,7 @@ public partial class FormConnection : Form
                 _tienTrinh.Visible = true;
                 _btnKetNoi.Enabled = false;
                 _btnKetNoi.Text = "Đang kết nối...";
-                _btnHuyKetNoi.Visible = false;
+                _btnHuyKetNoi.Visible = true;
                 CapNhatFooter("Đang kết nối");
                 break;
 
@@ -143,25 +155,28 @@ public partial class FormConnection : Form
                 _tienTrinh.Visible = true;
                 _btnKetNoi.Enabled = false;
                 _btnKetNoi.Text = "Đang chờ duyệt...";
-                _btnHuyKetNoi.Visible = false;
+                _btnHuyKetNoi.Visible = true;
                 DatBieuTuong(SystemIcons.Warning, "Đang chờ quản trị viên phê duyệt...");
                 CapNhatFooter("Đang chờ phê duyệt");
                 break;
 
             case LoaiTrangThai.DaKetNoi:
+            case LoaiTrangThai.LoiManHinh:
                 _lblTieuDeTrangThai.Text = "Đã kết nối";
                 _dotTrangThai.Mau = Color.FromArgb(34, 197, 94);
                 _dotTrangThai.NhipNhay = false;
                 _tienTrinh.Visible = false;
-                _btnKetNoi.Enabled = false;
-                _btnKetNoi.Text = "Đã kết nối";
+                _btnKetNoi.Enabled = true;
+                _btnKetNoi.Text = "Chia sẻ màn hình";
                 _btnAn.Visible = true;
                 _btnHuyKetNoi.Visible = true;
                 DatBieuTuong(SystemIcons.Application, "NetMonitorPro Client Agent — đã kết nối");
                 CapNhatFooter("Đã kết nối");
-                if (_agent.DaDuyet && Visible)
+                if (suKien.Loai == LoaiTrangThai.LoiManHinh)
                 {
-                    Hide();
+                    _lblTieuDeTrangThai.Text = "Đã kết nối · Không thể chia sẻ";
+                    DatBieuTuong(SystemIcons.Warning, "Chưa chia sẻ được màn hình");
+                    CapNhatFooter("Chưa chia sẻ được màn hình");
                 }
 
                 break;
@@ -190,16 +205,19 @@ public partial class FormConnection : Form
                 CapNhatFooter("Mất kết nối");
                 break;
 
+            case LoaiTrangThai.DangMoChiaSe:
             case LoaiTrangThai.DangGiamSatManHinh:
-                _lblTieuDeTrangThai.Text = "Đang giám sát màn hình";
+                bool dangMo = suKien.Loai == LoaiTrangThai.DangMoChiaSe;
+                _lblTieuDeTrangThai.Text = dangMo ? "Đang mở phiên chia sẻ" : "Đang chia sẻ màn hình";
                 _dotTrangThai.Mau = Color.FromArgb(234, 179, 8);
                 _dotTrangThai.NhipNhay = true;
-                _tienTrinh.Visible = false;
-                _btnKetNoi.Enabled = false;
-                _btnKetNoi.Text = "Đang kết nối";
+                _tienTrinh.Visible = dangMo;
+                _btnKetNoi.Enabled = true;
+                _btnKetNoi.Text = "Dừng chia sẻ";
+                _btnAn.Visible = false;
                 _btnHuyKetNoi.Visible = true;
-                DatBieuTuong(SystemIcons.Warning, "Đang được giám sát màn hình");
-                CapNhatFooter("Đang giám sát màn hình");
+                DatBieuTuong(SystemIcons.Warning, _lblTieuDeTrangThai.Text);
+                CapNhatFooter(_lblTieuDeTrangThai.Text);
                 break;
 
             case LoaiTrangThai.KetThucGiamSat:
@@ -216,7 +234,6 @@ public partial class FormConnection : Form
             // Hai trạng thái dưới đây chỉ đến được đây qua đường dự phòng (bảo vệ
             // mặc định). Về mặt logic ClientAgent đã không đưa chúng vào tiêu đề —
             // nếu có vào thì cũng tuyệt đối không được bật lại nút Kết nối.
-            case LoaiTrangThai.LoiManHinh:
             case LoaiTrangThai.LoiCollector:
                 _tienTrinh.Visible = false;
                 _btnKetNoi.Enabled = false;
@@ -264,7 +281,7 @@ public partial class FormConnection : Form
     private void DatBieuTuong(Icon icon, string tooltip)
     {
         _khay.Icon = icon;
-        _khay.Text = tooltip;
+        _khay.Text = tooltip.Length <= 127 ? tooltip : tooltip[..126] + "…";
     }
 
     private void BaoUI(Action capNhat)
