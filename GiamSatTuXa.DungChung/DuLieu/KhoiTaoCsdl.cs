@@ -22,7 +22,7 @@ public static class KhoiTaoCsdl
             lenh.ExecuteNonQuery();
         }
 
-        ChayMigration(database);
+        ChayMigration(database, schema);
         GieoDuLieu(database);
     }
 
@@ -30,19 +30,23 @@ public static class KhoiTaoCsdl
     /// Thêm cột mới vào bảng đã tồn tại. CREATE TABLE IF NOT EXISTS không đụng tới
     /// bảng cũ nên schema mới phải được áp riêng, có kiểm tra để chạy nhiều lần an toàn.
     /// </summary>
-    private static void ChayMigration(SqliteDatabase database)
+    private static void ChayMigration(SqliteDatabase database, string schema)
     {
-        (string Bang, string Cot)[] canThem =
+        (string Bang, string Cot, string Kieu)[] canThem =
         {
-            ("resource_samples", "temperature_c")
+            ("resource_samples", "temperature_c", "REAL"),
+            ("server_status", "address", "TEXT")
         };
 
         using Microsoft.Data.Sqlite.SqliteConnection ketNoi = database.MoKetNoi();
-        foreach ((string bang, string cot) in canThem)
+        // Server và Quản trị có thể cùng khởi động trên một CSDL cũ.
+        using var giaoDich = ketNoi.BeginTransaction();
+        foreach ((string bang, string cot, string kieu) in canThem)
         {
             bool daCo = false;
             using (var kiemTra = ketNoi.CreateCommand())
             {
+                kiemTra.Transaction = giaoDich;
                 kiemTra.CommandText = $"PRAGMA table_info({bang});";
                 using Microsoft.Data.Sqlite.SqliteDataReader doc = kiemTra.ExecuteReader();
                 while (doc.Read())
@@ -61,9 +65,38 @@ public static class KhoiTaoCsdl
             }
 
             using var lenh = ketNoi.CreateCommand();
-            lenh.CommandText = $"ALTER TABLE {bang} ADD COLUMN {cot} REAL NULL;";
+            lenh.Transaction = giaoDich;
+            lenh.CommandText = $"ALTER TABLE {bang} ADD COLUMN {cot} {kieu} NULL;";
             lenh.ExecuteNonQuery();
         }
+        using var canhBao = ketNoi.CreateCommand();
+        canhBao.Transaction = giaoDich;
+        canhBao.CommandText = """
+            SELECT 1 FROM pragma_foreign_key_list('alerts')
+            WHERE "from" = 'device_code' AND "table" = 'devices' AND on_delete = 'CASCADE';
+            """;
+        if (canhBao.ExecuteScalar() is null)
+        {
+            // Đổi tên cả hai bảng để SQLite giữ liên kết lịch sử trong kho lưu trữ.
+            // Chuyển các cảnh báo còn thiết bị sang bảng mới có khóa ngoại.
+            int dau = schema.IndexOf("-- BEGIN ALERT SCHEMA", StringComparison.Ordinal);
+            int cuoi = schema.IndexOf("-- END ALERT SCHEMA", StringComparison.Ordinal);
+            if (dau < 0 || cuoi <= dau) throw new InvalidOperationException("Thiếu định nghĩa bảng cảnh báo.");
+            canhBao.CommandText = $"""
+                ALTER TABLE alerts RENAME TO archived_alerts;
+                ALTER TABLE alert_timeline RENAME TO archived_alert_timeline;
+                DROP INDEX IF EXISTS ix_alert_time;
+                DROP INDEX IF EXISTS ix_alert_device;
+                DROP INDEX IF EXISTS ix_timeline_alert;
+                CREATE INDEX ix_archived_timeline ON archived_alert_timeline(alert_code);
+                {schema[dau..cuoi]}
+                INSERT INTO alerts SELECT a.* FROM archived_alerts a JOIN devices d ON d.code = a.device_code;
+                INSERT INTO alert_timeline SELECT t.* FROM archived_alert_timeline t JOIN alerts a ON a.alert_code = t.alert_code;
+                DELETE FROM archived_alerts WHERE alert_code IN (SELECT alert_code FROM alerts);
+                """;
+            canhBao.ExecuteNonQuery();
+        }
+        giaoDich.Commit();
     }
 
     public static void GieoDuLieu(SqliteDatabase database)
