@@ -7,6 +7,7 @@ public enum LoaiTrangThai
     DaKetNoi,
     KetNoiThatBai,
     DaNgat,
+    DangMoChiaSe,
     DangGiamSatManHinh,
     KetThucGiamSat,
 
