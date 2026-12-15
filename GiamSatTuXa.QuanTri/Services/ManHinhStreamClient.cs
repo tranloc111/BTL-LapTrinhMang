@@ -27,18 +27,14 @@ public sealed class ManHinhStreamClient
             {
                 UngDungOptions tuyChon = CauHinhUngDung.Doc();
                 using var client = new TcpClient();
-                await client.ConnectAsync(tuyChon.ServerAddress, tuyChon.ViewPort, huyBo)
+                await client.ConnectAsync(KhoDichVuDungChung.Dashboard.GetServerInfo().Address, tuyChon.ViewPort, huyBo)
                     .ConfigureAwait(false);
                 client.NoDelay = true;
                 using NetworkStream luong = client.GetStream();
 
                 await XuLyGoiTinTcp.GuiJsonAsync(
                         luong,
-                        new ThongDiep
-                        {
-                            Loai = LoaiThongDiep.XemManHinh,
-                            DeviceCode = maThietBi
-                        },
+                        KhoDichVuDungChung.TaoBatTayXem(LoaiThongDiep.XemManHinh, maThietBi),
                         huyBo)
                     .ConfigureAwait(false);
 
