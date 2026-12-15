@@ -48,7 +48,10 @@ public sealed class ManHinhStreamClient
                             : "Server không phản hồi bắt tay xem màn hình.");
                 }
 
-                lanThatBai = 0;
+                // Không reset về 0 sau mỗi handshake thành công: nếu stream tiếp theo lại bị
+                // ngắt (mạng yếu, máy gửi chậm) thì backoff sẽ tăng dần thay vì kết nối lại
+                // tức thì mỗi giây → tránh churn phiên xem.
+                lanThatBai = Math.Max(lanThatBai, 1);
                 bool h264 = phanHoi.CodecManHinh == H264AnnexB.Codec;
                 DinhDangThayDoi?.Invoke(this, h264 ? "H.264 · " + (dungGpu ? "GPU" : "CPU") : "JPEG");
                 await using var giaiMa = h264
