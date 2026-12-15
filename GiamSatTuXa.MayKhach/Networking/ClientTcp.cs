@@ -30,8 +30,8 @@ public sealed class ClientTcp
 
     public event EventHandler<TrangThaiEventArgs>? TrangThaiThayDoi;
 
-    /// <summary>Phản hồi từ Server, dùng để cập nhật ngưỡng cảnh báo cục bộ.</summary>
-    public Action<ThongDiep>? XuLyPhanHoi { get; set; }
+    /// <summary>Phản hồi từ Server, dùng để cập nhật ngưỡng cảnh báo cục bộ và quyền ghi keylog.</summary>
+    public event Action<ThongDiep>? XuLyPhanHoi;
 
     /// <summary>Đánh thức vòng gửi để đẩy telemetry ngay (ví dụ vừa có đoạn gõ mới).</summary>
     public void GuiNgay()
