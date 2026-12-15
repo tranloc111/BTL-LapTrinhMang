@@ -7,7 +7,9 @@ namespace GiamSatTuXa.MayKhach.Collectors;
 /// <summary>Tiến trình đang chạy và các card mạng. Chu kỳ 10 giây.</summary>
 public sealed class ProcessNetworkCollector : ITelemetryCollector
 {
+    // Tổng thời gian CPU tích lũy của từng tiến trình ở lần đọc trước (giây).
     private readonly Dictionary<int, double> _cpuTruoc = new();
+    private DateTime _lanDocTruoc = DateTime.UtcNow;
 
     public string Ten => "Tiến trình & mạng";
 
@@ -30,8 +32,13 @@ public sealed class ProcessNetworkCollector : ITelemetryCollector
     private List<ProcessSample> DocTienTrinh()
     {
         var ketQua = new List<ProcessSample>();
-        DateTime now = DateTime.Now;
+        // Phần trăm CPU = thời gian CPU tích lũy tăng thêm / thời gian thật đã trôi,
+        // chuẩn hóa theo số nhân logic. Lần đọc đầu (chưa có mốc trước) trả 0.
+        double soGiayDaTroi = (DateTime.UtcNow - _lanDocTruoc).TotalSeconds;
+        _lanDocTruoc = DateTime.UtcNow;
+        double mauSo = soGiayDaTroi > 0 ? soGiayDaTroi * Math.Max(1, Environment.ProcessorCount) : 0;
 
+        var cpuHienTai = new Dictionary<int, double>();
         try
         {
             foreach (Process tienTrinh in Process.GetProcesses())
@@ -41,18 +48,19 @@ public sealed class ProcessNetworkCollector : ITelemetryCollector
                     try
                     {
                         double tong = tienTrinh.TotalProcessorTime.TotalSeconds;
-                        double cpu = 0;
-                        if (_cpuTruoc.TryGetValue(tienTrinh.Id, out double cu))
+                        cpuHienTai[tienTrinh.Id] = tong;
+
+                        double phanTram = 0;
+                        if (mauSo > 0 && _cpuTruoc.TryGetValue(tienTrinh.Id, out double cu))
                         {
-                            cpu = Math.Max(0, tong - cu);
+                            phanTram = Math.Clamp((tong - cu) / mauSo * 100, 0, 100);
                         }
 
-                        _cpuTruoc[tienTrinh.Id] = tong;
                         ketQua.Add(new ProcessSample
                         {
                             Name = string.IsNullOrWhiteSpace(tienTrinh.ProcessName) ? "—" : tienTrinh.ProcessName,
                             Pid = tienTrinh.Id,
-                            Cpu = Math.Round(cpu, 2),
+                            Cpu = Math.Round(phanTram, 2),
                             RamMb = Math.Round(tienTrinh.WorkingSet64 / (1024D * 1024D), 1),
                             Status = tienTrinh.Responding ? "Đang chạy" : "Không phản hồi"
                         });
@@ -68,10 +76,12 @@ public sealed class ProcessNetworkCollector : ITelemetryCollector
         {
         }
 
+        // Chỉ giữ baseline của tiến trình còn sống: PID đã chết bị loại khỏi map,
+        // tránh dùng nhầm nếu hệ điều hành tái sử dụng PID cho tiến trình khác.
         _cpuTruoc.Clear();
-        foreach (ProcessSample sample in ketQua)
+        foreach ((int pid, double tong) in cpuHienTai)
         {
-            _cpuTruoc[sample.Pid] = sample.Cpu;
+            _cpuTruoc[pid] = tong;
         }
 
         return ketQua
