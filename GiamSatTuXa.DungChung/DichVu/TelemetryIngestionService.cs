@@ -54,6 +54,7 @@ public sealed class TelemetryIngestionService
         }
 
         ChuanHoa(duLieu, deviceCode, diaChiTuXa);
+        LocChiSo(duLieu, cauHinh);
 
         int soCanhBao = 0;
         _thietBi.UpsertFromTelemetry(duLieu, markOnline: true);
@@ -64,7 +65,7 @@ public sealed class TelemetryIngestionService
             _hoatDong.ReplaceProcesses(deviceCode, duLieu.SentAt, duLieu.Processes);
         }
 
-        if (duLieu.NetworkCards.Count > 0)
+        if (duLieu.NetworkCards.Count > 0 || !cauHinh.CollectNetwork)
         {
             _hoatDong.ReplaceNetworkCards(deviceCode, duLieu.SentAt, duLieu.NetworkCards);
         }
@@ -221,6 +222,46 @@ public sealed class TelemetryIngestionService
                 $"Server so sánh với ngưỡng {nguong:0.#}% và tạo cảnh báo."
             });
         return 1;
+    }
+
+    // Lọc sau chuẩn hóa vì DiskPercent có thể được tính lại từ danh sách ổ đĩa.
+    private static void LocChiSo(TelemetryData duLieu, SystemConfiguration cauHinh)
+    {
+        HardwareInfo phanCung = duLieu.Hardware!;
+        if (!cauHinh.CollectCpu)
+        {
+            duLieu.CpuPercent = 0;
+            duLieu.TemperatureC = null;
+            phanCung.CpuName = string.Empty;
+            phanCung.CpuCores = phanCung.CpuThreads = 0;
+            phanCung.CpuSpeedGhz = 0;
+            foreach (var tienTrinh in duLieu.Processes) tienTrinh.Cpu = 0;
+        }
+        if (!cauHinh.CollectRam)
+        {
+            duLieu.RamPercent = 0;
+            phanCung.RamTotalGb = 0;
+            foreach (var tienTrinh in duLieu.Processes) tienTrinh.RamMb = 0;
+        }
+        if (!cauHinh.CollectDisk)
+        {
+            duLieu.DiskPercent = duLieu.DiskReadMbps = duLieu.DiskWriteMbps = 0;
+            phanCung.Disks.Clear();
+        }
+        if (!cauHinh.CollectNetwork)
+        {
+            duLieu.UploadMbps = duLieu.DownloadMbps = 0;
+            phanCung.NetworkAdapter = phanCung.MacAddress = string.Empty;
+            duLieu.NetworkCards.Clear();
+        }
+        duLieu.Alerts.RemoveAll(a => a.Type.ToUpperInvariant() switch
+        {
+            "CPU" => !cauHinh.CollectCpu,
+            "RAM" => !cauHinh.CollectRam,
+            "Ổ ĐĨA" or "DISK" => !cauHinh.CollectDisk,
+            "MẠNG" or "NETWORK" => !cauHinh.CollectNetwork,
+            _ => false
+        });
     }
 
     private static void ChuanHoa(TelemetryData duLieu, string deviceCode, string diaChiTuXa)
