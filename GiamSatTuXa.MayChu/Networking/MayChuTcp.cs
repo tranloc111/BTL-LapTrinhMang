@@ -404,7 +404,22 @@ public sealed class MayChuTcp
         Task luuAnh = Task.Run(async () =>
         {
             await foreach (var anh in anhLuu.Reader.ReadAllAsync(huyBo).ConfigureAwait(false))
-                _kho.GiamSat.InsertFrame(maThietBi, anh.At, anh.Jpeg);
+            {
+                try
+                {
+                    _kho.GiamSat.InsertFrame(maThietBi, anh.At, anh.Jpeg);
+                }
+                catch (Exception loi)
+                {
+                    // Một khung lỗi ghi (SQLite bận/đầy đĩa) không được giết task lưu:
+                    // bỏ qua khung đó, ghi nhật ký rồi tiếp tục với khung kế tiếp.
+                    _nhatKy.Loi(
+                        $"Không lưu được ảnh tham chiếu của thiết bị {maThietBi}, bỏ qua khung này.",
+                        loi,
+                        "Networking",
+                        maThietBi);
+                }
+            }
         }, CancellationToken.None);
 
         // Bọc try/finally: Client bị tắt đột ngột (kill tiến trình, rút mạng) làm đọc
@@ -468,6 +483,10 @@ public sealed class MayChuTcp
             anhLuu.Writer.TryComplete();
             try { await luuAnh.ConfigureAwait(false); }
             catch (OperationCanceledException) { }
+            catch (Exception loi)
+            {
+                _nhatKy.Loi($"Lỗi ở luồng lưu ảnh tham chiếu của thiết bị {maThietBi}.", loi, "Networking", maThietBi);
+            }
         }
     }
 
