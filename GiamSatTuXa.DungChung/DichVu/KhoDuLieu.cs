@@ -11,6 +11,7 @@ public sealed class KhoDuLieu
         Database = database;
         CauHinh = new Kho.KhoCauHinh(database);
         TaiKhoan = new Kho.KhoTaiKhoan(database);
+        PhienXem = new Kho.KhoPhienXem(database);
         NhatKy = new Kho.KhoNhatKy(database);
         ThietBi = new Kho.KhoThietBi(database);
         GiamSat = new Kho.KhoDuLieuGiamSat(database);
@@ -21,6 +22,8 @@ public sealed class KhoDuLieu
     public Kho.KhoCauHinh CauHinh { get; }
 
     public Kho.KhoTaiKhoan TaiKhoan { get; }
+
+    public Kho.KhoPhienXem PhienXem { get; }
 
     public Kho.KhoNhatKy NhatKy { get; }
 
