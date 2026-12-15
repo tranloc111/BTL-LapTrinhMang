@@ -24,17 +24,41 @@ internal static class Program
             Chay("Schema + WAL + tài khoản mặc định", () => KiemTraSchema(db));
             Chay("Ghép nối: chờ → duyệt → thu hồi", () => KiemTraGhepNoi(db));
             Chay("Ingestion: chuẩn hoá + cảnh báo ngưỡng", () => KiemTraIngestion(db));
+            var kho = KhoDuLieu.Mo(Path.Combine(thuMuc, "review.db"));
+            Chay("Không lưu chỉ số bị tắt", () => KiemThuKho.ChiSo(kho));
+            Chay("Không ghi thông số phần cứng bị tắt vào hồ sơ máy", () => KiemThuKho.PhanCung(kho));
+            Chay("Phiên xem yêu cầu Admin và vé đúng thiết bị", () => KiemThuKho.QuyenXem(kho));
+            Chay("Khóa đăng nhập tạm thời thu hồi cả phiên xem đang mở", () => KiemThuKho.KhoaTam(kho));
+            Chay("Tìm cảnh báo theo mã và đọc lịch sử", () => KiemThuKho.TraCuu(kho));
+            Chay("Xóa thiết bị dọn cả cảnh báo và lịch sử", () => KiemThuKho.XoaThietBi(kho));
+            Chay("Chuyển đổi bảng cảnh báo cũ", () => KiemThuKho.NangCap(thuMuc));
+            Chay("Xóa thiết bị và cảnh báo sử dụng chỉ mục", () => KiemThuKho.ChiMuc(kho));
+            Chay("Ghép nối bỏ khoảng trắng trong mã máy", () => KiemThuKho.MaMay(kho));
+            Chay("Ghép nối dùng lại yêu cầu chờ khi đồng hồ lùi", () => KiemThuKho.YeuCauDangCho(kho));
+            Chay("Lỗi ghi yêu cầu ghép nối phải được báo lại", () => KiemThuKho.LoiGhepNoi(kho));
+            Chay("Bộ lọc hiểu % và _ là ký tự thường", () => KiemThuKho.BoLoc(kho));
             Chay("Quyền riêng tư: tách số liệu thống kê khỏi keylog", KiemTraQuyenRiengTu);
             Chay("Keylog: chuẩn hoá, lưu và truy vấn nội dung", () => KiemTraKeylog(db));
             Chay("Hoạt động: gộp cửa sổ lặp, giữ mốc mới nhất theo máy", () => KiemTraHoatDong(db));
             Chay("Nhật ký hệ thống: lọc theo từ khoá, nhóm và tài khoản", () => KiemTraNhatKy(db));
             Chay("Giao thức: khung độ dài big-endian", KiemTraGiaoThuc);
+            Chay("Máy chủ: đổi IP khi đang chạy và giữ địa chỉ cũ khi cổng bận", () =>
+                KiemThuManHinh.KiemTraDoiDiaChiAsync().GetAwaiter().GetResult());
             Chay("Màn hình: bỏ ảnh cũ khi Offline hoặc phiên kết thúc", KiemThuManHinh.KiemTraAnhCu);
+            Chay("Màn hình: nhận hình trước dữ liệu đầu tiên sau ghép nối", KiemThuManHinh.KiemTraChoDuLieuDau);
+            Chay("Màn hình: phiên đang chia sẻ không bị ẩn bởi lịch sử", KiemThuManHinh.KiemTraLichSuDai);
+            Chay("Màn hình: chỉ dọn lịch sử phiên đã kết thúc", KiemThuManHinh.KiemTraHanLuuPhien);
+            Chay("Màn hình: Server khởi động trùng không được đóng phiên", () =>
+                KiemThuManHinh.KiemTraMayChuThuHaiAsync().GetAwaiter().GetResult());
+            Chay("Màn hình: ngắt riêng kênh dữ liệu rồi chia sẻ lại", () =>
+                KiemThuManHinh.KiemTraMatRiengDuLieuAsync().GetAwaiter().GetResult());
             Chay("H.264: tách khung qua pipe và đồng bộ người xem chậm", () =>
                 KiemThuManHinh.KiemTraH264Async().GetAwaiter().GetResult());
             Chay("Mất kết nối: đóng thường, đóng đột ngột và kết nối lại", () =>
                 KiemThuManHinh.KiemTraNgatKetNoiAsync().GetAwaiter().GetResult());
             Chay("Mật khẩu: PBKDF2 có salt", KiemTraBamMatKhau);
+            Chay("Ngoại vi: chỉ giữ thiết bị đang cắm, bỏ ghost đã rút", KiemThuNgoaiVi.ChonNgoaiVien);
+            Chay("Collector thật: không báo tay Xbox/USB đã rút", KiemThuNgoaiVi.CollectorKhongBaoThietBiDaRut);
         }
         finally
         {
@@ -384,6 +408,12 @@ internal static class Program
 
         IReadOnlyList<AuditLogRecord> tatCa = kho.GetAll(50);
         That(tatCa.Count >= 2, "GetAll phải đọc được nhật ký vừa ghi.");
+        kho.Insert("Information", "Kiểm thử", "Tiến độ 50%", "nv_01", null, "PC!_01", "Khac", "OK", false);
+        foreach (string tuKhoa in new[] { "%", "_", "!_" })
+        {
+            var loc = kho.Query(DateTime.MinValue, DateTime.MaxValue, null, null, tuKhoa);
+            That(loc.Count == 1 && loc[0].Actor == "nv_01", $"Nhật ký khớp sai với '{tuKhoa}'.");
+        }
     }
 
     private static void KiemTraGiaoThuc()
