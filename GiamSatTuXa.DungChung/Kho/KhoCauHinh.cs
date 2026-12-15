@@ -14,13 +14,26 @@ public sealed class KhoCauHinh : IConfigRepository
     };
 
     private readonly SqliteDatabase _database;
+    private readonly UngDungOptions _macDinh = CauHinhUngDung.Doc();
 
     public KhoCauHinh(SqliteDatabase database)
     {
         _database = database;
     }
 
-    public SystemConfiguration Get()
+    public SystemConfiguration Get() => Get(_macDinh);
+
+    public SystemConfiguration Get(UngDungOptions macDinh)
+    {
+        SystemConfiguration cauHinh = DocCauHinh();
+        // Bản ghi gieo tự động ở các bản cũ luôn có 127.0.0.1 và cổng 9100.
+        // Chỉ dùng cấu hình tệp cho đến lần lưu đầu tiên từ Quản trị.
+        return cauHinh is { UpdatedBy: "system", ServerAddress: "127.0.0.1", DataPort: 9100, ScreenPort: 9101 }
+            ? cauHinh with { ServerAddress = macDinh.ServerAddress, DataPort = macDinh.DataPort, ScreenPort = macDinh.ScreenPort }
+            : cauHinh;
+    }
+
+    private SystemConfiguration DocCauHinh()
     {
         using SqliteConnection ketNoi = _database.MoKetNoi();
         using var lenh = ketNoi.CreateCommand();
@@ -45,6 +58,8 @@ public sealed class KhoCauHinh : IConfigRepository
 
     public void Save(SystemConfiguration configuration, string updatedBy)
     {
+        string nguoi = string.IsNullOrWhiteSpace(updatedBy) ? "system" : updatedBy.Trim();
+        configuration = configuration with { UpdatedBy = nguoi, UpdatedAt = DateTime.Now };
         using SqliteConnection ketNoi = _database.MoKetNoi();
         using var lenh = ketNoi.CreateCommand();
         lenh.CommandText = """
@@ -56,8 +71,8 @@ public sealed class KhoCauHinh : IConfigRepository
                 updated_by = excluded.updated_by;
             """;
         lenh.Parameters.AddWithValue("$json", JsonSerializer.Serialize(configuration, JsonOptions));
-        lenh.Parameters.AddWithValue("$updatedAt", SqliteData.Iso(DateTime.Now));
-        lenh.Parameters.AddWithValue("$updatedBy", string.IsNullOrWhiteSpace(updatedBy) ? "system" : updatedBy.Trim());
+        lenh.Parameters.AddWithValue("$updatedAt", SqliteData.Iso(configuration.UpdatedAt));
+        lenh.Parameters.AddWithValue("$updatedBy", nguoi);
         lenh.ExecuteNonQuery();
     }
 }
