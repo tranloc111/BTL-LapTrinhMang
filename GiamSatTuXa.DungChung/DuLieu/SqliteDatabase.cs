@@ -60,6 +60,11 @@ public sealed class SqliteDatabase
 /// <summary>Hàm đọc/ghi SQLite an toàn cho dữ liệu nullable và DateTime.</summary>
 public static class SqliteData
 {
+    // Dùng cùng LIKE ... ESCAPE '!' để tìm đúng chuỗi người dùng nhập.
+    internal static object MauTimKiem(string? tuKhoa) => string.IsNullOrWhiteSpace(tuKhoa)
+        ? DBNull.Value
+        : "%" + tuKhoa.Trim().Replace("!", "!!").Replace("%", "!%").Replace("_", "!_") + "%";
+
     public static string Iso(DateTime thoiGian) =>
         thoiGian.Kind == DateTimeKind.Utc
             ? thoiGian.ToString("o")
