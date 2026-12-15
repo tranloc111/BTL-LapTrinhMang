@@ -215,7 +215,7 @@ public sealed record YeuCauGhepNoi(
     TrangThaiGhepNoi TrangThai,
     string? MaThietBi);
 
-public sealed record ThongTinMayChu(string DiaChiIp, int Cong, bool DangChay, string PhienBan);
+public sealed record ThongTinMayChu(string DiaChiIp, int Cong, bool DangChay, string PhienBan, int CongManHinh);
 
 /// <summary>Một mẫu tài nguyên đầy đủ của một máy trạm tại một thời điểm.</summary>
 public sealed record MauTaiNguyen(
