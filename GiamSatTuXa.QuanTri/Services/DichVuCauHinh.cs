@@ -1,4 +1,3 @@
-using System.Net;
 using GiamSatTuXa.DungChung.DichVu;
 using GiamSatTuXa.DungChung.MoHinh;
 
@@ -37,7 +36,7 @@ public sealed class DichVuCauHinh : IDichVuCauHinh
             SystemConfiguration cauHinh = Kho.CauHinh.Get();
             ServerInfoRecord mayChu = KhoDichVuDungChung.Dashboard.GetServerInfo();
             return new CauHinhHeThong(
-                new CauHinhMayChu(cauHinh.ServerAddress, cauHinh.DataPort, mayChu.Running),
+                new CauHinhMayChu(cauHinh.ServerAddress, cauHinh.DataPort, mayChu.Running, cauHinh.ScreenPort),
                 new CauHinhThuThap(
                     cauHinh.ClientSendIntervalSeconds,
                     cauHinh.DashboardIntervalSeconds,
@@ -142,6 +141,9 @@ public sealed class DichVuCauHinh : IDichVuCauHinh
                 return KetQuaThaoTac.That("Nhóm cấu hình không hợp lệ.");
         }
 
+        string? loi = KiemTra(hienTai);
+        if (loi is not null) return KetQuaThaoTac.That(loi);
+
         string nguoi = string.IsNullOrWhiteSpace(nguoiThucHien) ? "system" : nguoiThucHien.Trim();
         Kho.CauHinh.Save(Chuyen(hienTai, nguoi), nguoi);
         ThayDoi?.Invoke(this, EventArgs.Empty);
@@ -153,7 +155,7 @@ public sealed class DichVuCauHinh : IDichVuCauHinh
     {
         UngDungOptions tuyChon = CauHinhUngDung.Doc();
         return new CauHinhHeThong(
-            new CauHinhMayChu(tuyChon.ServerAddress, tuyChon.DataPort, false),
+            new CauHinhMayChu(tuyChon.ServerAddress, tuyChon.DataPort, false, tuyChon.ScreenPort),
             new CauHinhThuThap(1, 1, true, true, true, true, 90),
             new CauHinhCanhBao(90, 92, 95, 3),
             new CauHinhBaoMat(true, true, true, 5, 1),
@@ -165,7 +167,7 @@ public sealed class DichVuCauHinh : IDichVuCauHinh
     private static SystemConfiguration Chuyen(CauHinhHeThong cauHinh, string nguoiCapNhat) => new(
         cauHinh.MayChu.DiaChiIp,
         cauHinh.MayChu.Cong,
-        CauHinhUngDung.Doc().ScreenPort,
+        cauHinh.MayChu.CongManHinh,
         cauHinh.ThuThap.ChuKyGuiGiay,
         cauHinh.ThuThap.ChuKyDashboardGiay,
         cauHinh.ThuThap.ThuCpu,
@@ -193,15 +195,9 @@ public sealed class DichVuCauHinh : IDichVuCauHinh
 
     private static string? KiemTra(CauHinhHeThong cauHinh)
     {
-        if (!IPAddress.TryParse(cauHinh.MayChu.DiaChiIp, out _))
-        {
-            return "Địa chỉ IP của Server không hợp lệ.";
-        }
-
-        if (cauHinh.MayChu.Cong is < 1 or > 65535)
-        {
-            return "Port TCP phải nằm trong khoảng 1–65535.";
-        }
+        CauHinhMayChu mayChu = cauHinh.MayChu;
+        string? loi = DiaChiMayChu.KiemTra(mayChu.DiaChiIp, mayChu.Cong, mayChu.CongManHinh, CauHinhUngDung.Doc().ViewPort);
+        if (loi is not null) return loi;
 
         if (cauHinh.ThuThap.ChuKyGuiGiay is < 1 or > 3600)
         {
