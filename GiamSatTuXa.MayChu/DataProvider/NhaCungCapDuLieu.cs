@@ -1,5 +1,4 @@
 using GiamSatTuXa.DungChung.DichVu;
-using GiamSatTuXa.DungChung.MoHinh;
 
 namespace GiamSatTuXa.MayChu.DataProvider;
 
@@ -10,14 +9,10 @@ namespace GiamSatTuXa.MayChu.DataProvider;
 public sealed class NhaCungCapDuLieu
 {
     private readonly KhoDuLieu _kho;
-    private readonly SystemConfiguration _cauHinh;
-    private readonly string _diaChi;
 
-    public NhaCungCapDuLieu(KhoDuLieu kho, SystemConfiguration cauHinh, string diaChi)
+    public NhaCungCapDuLieu(KhoDuLieu kho)
     {
         _kho = kho;
-        _cauHinh = cauHinh;
-        _diaChi = diaChi;
     }
 
     public IDashboardDataProvider Dashboard() => new DashboardDataProvider(
@@ -27,8 +22,7 @@ public sealed class NhaCungCapDuLieu
         _kho.GiamSat,
         _kho.GiamSat,
         _kho.GiamSat,
-        _cauHinh,
-        _diaChi);
+        _kho.CauHinh);
 
     public IDeviceDataProvider ThietBi() => new DeviceDataProvider(_kho.ThietBi, _kho.GiamSat);
 }
