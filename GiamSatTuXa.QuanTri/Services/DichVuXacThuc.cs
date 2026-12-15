@@ -99,7 +99,8 @@ public sealed class DichVuXacThuc : IDichVuXacThuc
 
         if (coLichSu?.LockedUntil is not null && coLichSu.LockedUntil <= DateTime.Now)
         {
-            Kho.TaiKhoan.SaveLoginAttempt(ten, 0, null);
+            // Lần thử ngay sau khi hết hạn bắt đầu một lượt đếm mới.
+            coLichSu = null;
         }
 
         AccountRecord? taiKhoan = Kho.TaiKhoan.Get(ten);
@@ -124,6 +125,10 @@ public sealed class DichVuXacThuc : IDichVuXacThuc
 
         Kho.TaiKhoan.SaveLoginAttempt(ten, 0, null);
         Kho.TaiKhoan.MarkLogin(taiKhoan.Username, DateTime.Now);
+        if (taiKhoan.Role == AccountRole.Admin && !taiKhoan.MustChangePassword)
+            KhoDichVuDungChung.MoPhienXem(ten, matKhau ?? string.Empty);
+        else
+            KhoDichVuDungChung.DongPhienXem();
         GhiDangNhap(ten, "Đăng nhập thành công", "Thành công");
 
         return new KetQuaXacThuc(
@@ -173,6 +178,8 @@ public sealed class DichVuXacThuc : IDichVuXacThuc
 
         (byte[] hash, byte[] salt, int iterations) = BamMatKhau.Tao(matKhauMoi ?? string.Empty);
         Kho.TaiKhoan.UpdatePassword(ten, hash, salt, iterations, mustChangePassword: false);
+        if (taiKhoan.Role == AccountRole.Admin)
+            KhoDichVuDungChung.MoPhienXem(ten, matKhauMoi ?? string.Empty);
         GhiDangNhap(ten, "Đổi mật khẩu thành công", "Thành công");
 
         return new KetQuaDoiMatKhau(true, "Đã đổi mật khẩu thành công.");
