@@ -347,7 +347,7 @@ public partial class UcGiamSatManHinh : UcTrangCoBan, ICapNhatTrucTiep, ITimKiem
         foreach (ThietBiChiTiet t in hienThi)
         {
             TheManHinh o = LayO(t.Ma);
-            if (DangPhat(t)) o.ManHinh.FpsGioiHan = fps;
+            if (DangPhat(t) && o.ManHinh.FpsGioiHan != fps) o.ManHinh.FpsGioiHan = fps;
             CapNhatO(o, t);
         }
         _trong.Text = _thietBi.Count == 0 ? "Chưa có thiết bị được ghép nối.\nDuyệt thiết bị tại mục Ghép nối thiết bị để bắt đầu."
