@@ -382,7 +382,7 @@ public sealed class ManHinhGiaLap : Control
             _dangDocAnhDuPhong = true;
             string maThietBi = _maThietBi;
             string maPhien = _maPhien;
-            byte[]? frame = await Task.Run(() => KhoDichVuDungChung.Kho.GiamSat.GetLatestFrame(maThietBi));
+            byte[]? frame = await Task.Run(() => KhoDichVuDungChung.LayAnhDuPhong(maThietBi));
             // Trạng thái có thể đã đổi trong lúc đọc CSDL ở nền.
             if (IsDisposed || !_dangChiaSe || _tamDung || !Visible || _maThietBi != maThietBi || _maPhien != maPhien)
             {
@@ -434,10 +434,13 @@ public sealed class ManHinhGiaLap : Control
         // Zoom về vị trí con trỏ: điều chỉnh pan để điểm dưới con trỏ giữ nguyên
         if (zoomCu != _zoom)
         {
-            PointF diemTrongAnh = ManHinhSangAnh(e.Location);
+            // Pan và vị trí con trỏ cùng tính bằng pixel so với tâm vùng vẽ.
+            float tyLe = _zoom / zoomCu;
+            float x = e.X - ClientSize.Width / 2f;
+            float y = e.Y - ClientSize.Height / 2f;
             _pan = new PointF(
-                _pan.X - (diemTrongAnh.X * (_zoom - zoomCu)),
-                _pan.Y - (diemTrongAnh.Y * (_zoom - zoomCu)));
+                x - (x - _pan.X) * tyLe,
+                y - (y - _pan.Y) * tyLe);
         }
         Invalidate();
     }
@@ -460,8 +463,8 @@ public sealed class ManHinhGiaLap : Control
         if (_dangKeo && _frameAnh is not null)
         {
             _pan = new PointF(
-                _pan.X + (e.X - _lastMouse.X) / _zoom,
-                _pan.Y + (e.Y - _lastMouse.Y) / _zoom);
+                _pan.X + e.X - _lastMouse.X,
+                _pan.Y + e.Y - _lastMouse.Y);
             _lastMouse = e.Location;
             Invalidate();
         }
@@ -486,15 +489,6 @@ public sealed class ManHinhGiaLap : Control
         _zoom = 1.0f;
         _pan = PointF.Empty;
         Invalidate();
-    }
-
-    private PointF ManHinhSangAnh(Point manHinh)
-    {
-        if (_frameAnh is null) return PointF.Empty;
-        Rectangle khung = VungFit(ClientRectangle, _frameAnh.Size);
-        float x = (manHinh.X - khung.X) / _zoom - _pan.X;
-        float y = (manHinh.Y - khung.Y) / _zoom - _pan.Y;
-        return new PointF(x, y);
     }
 
     /// <summary>Vẽ hình chữ nhật bo góc.</summary>
@@ -637,8 +631,8 @@ public sealed class ManHinhGiaLap : Control
         int rong = Math.Max(1, (int)Math.Round(kichThuoc.Width * tyLe * _zoom));
         int cao = Math.Max(1, (int)Math.Round(kichThuoc.Height * tyLe * _zoom));
         return new Rectangle(
-            chua.X + (chua.Width - rong) / 2 + (int)Math.Round(_pan.X * tyLe * _zoom),
-            chua.Y + (chua.Height - cao) / 2 + (int)Math.Round(_pan.Y * tyLe * _zoom),
+            chua.X + (int)Math.Round((chua.Width - rong) / 2d + _pan.X),
+            chua.Y + (int)Math.Round((chua.Height - cao) / 2d + _pan.Y),
             rong,
             cao);
     }
