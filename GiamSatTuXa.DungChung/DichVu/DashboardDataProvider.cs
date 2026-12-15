@@ -38,8 +38,7 @@ public sealed class DashboardDataProvider : IDashboardDataProvider
     private readonly IActivityRepository _hoatDong;
     private readonly IScreenRepository _manHinh;
     private readonly IServerStatusRepository _mayChu;
-    private readonly SystemConfiguration _cauHinh;
-    private readonly string _diaChiMayChu;
+    private readonly IConfigRepository _cauHinh;
 
     public DashboardDataProvider(
         IDeviceRepository thietBi,
@@ -48,8 +47,7 @@ public sealed class DashboardDataProvider : IDashboardDataProvider
         IActivityRepository hoatDong,
         IScreenRepository manHinh,
         IServerStatusRepository mayChu,
-        SystemConfiguration cauHinh,
-        string diaChiMayChu)
+        IConfigRepository cauHinh)
     {
         _thietBi = thietBi;
         _canhBao = canhBao;
@@ -58,7 +56,6 @@ public sealed class DashboardDataProvider : IDashboardDataProvider
         _manHinh = manHinh;
         _mayChu = mayChu;
         _cauHinh = cauHinh;
-        _diaChiMayChu = diaChiMayChu;
     }
 
     public DashboardStatistics GetStatistics()
@@ -98,8 +95,11 @@ public sealed class DashboardDataProvider : IDashboardDataProvider
 
     public IReadOnlyList<ScreenSessionRecord> GetScreenSessions() => _manHinh.GetSessions();
 
-    public ServerInfoRecord GetServerInfo() =>
-        _mayChu.Get(_diaChiMayChu, _cauHinh.DataPort, _cauHinh.ScreenPort);
+    public ServerInfoRecord GetServerInfo()
+    {
+        SystemConfiguration cauHinh = _cauHinh.Get();
+        return _mayChu.Get(cauHinh.ServerAddress, cauHinh.DataPort, cauHinh.ScreenPort);
+    }
 
     public int CountUnresolvedAlerts() => _canhBao.GetAll().Count(c => !c.IsProcessed);
 }
