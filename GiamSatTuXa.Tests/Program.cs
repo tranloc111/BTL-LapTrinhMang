@@ -59,6 +59,10 @@ internal static class Program
             Chay("Mật khẩu: PBKDF2 có salt", KiemTraBamMatKhau);
             Chay("Ngoại vi: chỉ giữ thiết bị đang cắm, bỏ ghost đã rút", KiemThuNgoaiVi.ChonNgoaiVien);
             Chay("Collector thật: không báo tay Xbox/USB đã rút", KiemThuNgoaiVi.CollectorKhongBaoThietBiDaRut);
+            Chay("Review6: tìm keylog escape % _ !", () => KiemThuReview6.KeylogEscape(kho));
+            Chay("Review6: phiên hai máy trùng id không ghi đè", () => KiemThuReview6.PhienKhongGhiDe(kho));
+            Chay("Review6: MaYeuCau chỉ cấp token cho máy sở hữu", () => KiemThuReview6.GhepNoiDungMaYeuCau(kho));
+            Chay("Review6: keylog chưa duyệt không gửi", KiemThuReview6.KeylogChuaDuyetKhongGui);
         }
         finally
         {
