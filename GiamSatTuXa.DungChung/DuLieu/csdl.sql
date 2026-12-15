@@ -168,7 +168,7 @@ CREATE TABLE IF NOT EXISTS network_cards (
 CREATE INDEX IF NOT EXISTS ix_network_device_time ON network_cards(device_code, captured_at DESC);
 
 CREATE TABLE IF NOT EXISTS user_sessions (
-    id             TEXT PRIMARY KEY,
+    id             TEXT,
     device_code    TEXT NOT NULL REFERENCES devices(code) ON DELETE CASCADE,
     windows_account TEXT NOT NULL,
     started_at     TEXT NOT NULL,
@@ -176,11 +176,14 @@ CREATE TABLE IF NOT EXISTS user_sessions (
     status         TEXT NOT NULL,
     lock_state     TEXT NOT NULL DEFAULT '',
     duration_seconds INTEGER NOT NULL DEFAULT 0,
-    active         INTEGER NOT NULL DEFAULT 0
+    active         INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (device_code, id)
 );
 
 CREATE INDEX IF NOT EXISTS ix_user_session_time ON user_sessions(started_at DESC);
 CREATE INDEX IF NOT EXISTS ix_user_session_device ON user_sessions(device_code);
+-- DB cũ có PK đơn trên id: index duy nhất này là đích của ON CONFLICT(device_code, id).
+CREATE UNIQUE INDEX IF NOT EXISTS ux_user_sessions_device_id ON user_sessions(device_code, id);
 
 CREATE TABLE IF NOT EXISTS input_sessions (
     id               TEXT PRIMARY KEY,
