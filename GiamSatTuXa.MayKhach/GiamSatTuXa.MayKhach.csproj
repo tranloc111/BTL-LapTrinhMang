@@ -17,4 +17,8 @@
     <ProjectReference Include="..\GiamSatTuXa.DungChung\GiamSatTuXa.DungChung.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="GiamSatTuXa.Tests" />
+  </ItemGroup>
+
 </Project>
