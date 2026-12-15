@@ -199,7 +199,10 @@ public sealed class KhoTaiKhoan : IAccountRepository
     public void SaveLoginAttempt(string username, int failedCount, DateTime? lockedUntil)
     {
         using SqliteConnection ketNoi = _database.MoKetNoi();
+        // Khóa tạm và thu hồi các phiên cùng lúc để mở khóa không khôi phục vé cũ.
+        using var giaoDich = lockedUntil > DateTime.Now ? ketNoi.BeginTransaction() : null;
         using var lenh = ketNoi.CreateCommand();
+        lenh.Transaction = giaoDich;
         lenh.CommandText = """
             INSERT INTO login_attempts(username, failed_count, locked_until, updated_at)
             VALUES ($username, $failedCount, $lockedUntil, $updatedAt)
@@ -213,6 +216,12 @@ public sealed class KhoTaiKhoan : IAccountRepository
         lenh.Parameters.AddWithValue("$lockedUntil", lockedUntil is null ? DBNull.Value : SqliteData.Iso(lockedUntil.Value));
         lenh.Parameters.AddWithValue("$updatedAt", SqliteData.Iso(DateTime.Now));
         lenh.ExecuteNonQuery();
+        if (giaoDich is not null)
+        {
+            lenh.CommandText = "DELETE FROM viewer_sessions WHERE username = $username COLLATE NOCASE;";
+            lenh.ExecuteNonQuery();
+            giaoDich.Commit();
+        }
     }
 
     private static AccountRecord Doc(SqliteDataReader doc)
