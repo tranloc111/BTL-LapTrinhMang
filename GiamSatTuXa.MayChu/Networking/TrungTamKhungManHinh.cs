@@ -27,9 +27,15 @@ public sealed class TrungTamKhungManHinh
     {
         public ThongDiep DinhDang { get; }
         private readonly List<DangKyXem> _nghe = new();
+        private readonly CancellationTokenSource _dung = new();
+        internal CancellationToken KetThuc { get; }
         private bool _daDong;
 
-        internal PhienPhat(ThongDiep dinhDang) => DinhDang = dinhDang;
+        internal PhienPhat(ThongDiep dinhDang)
+        {
+            DinhDang = dinhDang;
+            KetThuc = _dung.Token;
+        }
 
         public DangKyXem DangKy()
         {
@@ -74,10 +80,18 @@ public sealed class TrungTamKhungManHinh
         {
             lock (_nghe)
             {
+                if (_daDong) return;
                 _daDong = true;
-                foreach (DangKyXem nghe in _nghe) nghe.Kenh.Writer.TryComplete();
+                foreach (DangKyXem nghe in _nghe)
+                {
+                    while (nghe.Kenh.Reader.TryRead(out _)) { }
+                    nghe.Kenh.Writer.TryComplete();
+                }
                 _nghe.Clear();
             }
+            // Đánh thức cả lệnh đọc đang chờ ở cổng màn hình, kể cả khi không còn khung mới.
+            _dung.Cancel();
+            _dung.Dispose();
         }
     }
 
@@ -92,8 +106,9 @@ public sealed class TrungTamKhungManHinh
 
     public bool KetThuc(string maThietBi, PhienPhat phien)
     {
-        phien.Dong();
-        return ((ICollection<KeyValuePair<string, PhienPhat>>)_phien)
+        bool daXoa = ((ICollection<KeyValuePair<string, PhienPhat>>)_phien)
             .Remove(new KeyValuePair<string, PhienPhat>(maThietBi, phien));
+        phien.Dong();
+        return daXoa;
     }
 }
