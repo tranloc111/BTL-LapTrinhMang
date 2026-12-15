@@ -153,10 +153,11 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
     {
         ServerInfoRecord mayChu = BangDieuKhien.GetServerInfo();
         return new ThongTinMayChu(
-            KhoDichVuDungChung.DiaChiMayChu,
+            mayChu.Address,
             mayChu.DataPort,
             mayChu.Running,
-            mayChu.Version);
+            mayChu.Version,
+            mayChu.ScreenPort);
     }
 
     public IReadOnlyList<NhomThietBi> LayNhomThietBi() =>
@@ -170,23 +171,26 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
             return KetQuaThaoTac.That("Tên nhóm phải từ 2 đến 60 ký tự.");
         }
 
-        int soTiep = 1;
-        foreach (DeviceGroup nhom in Kho.ThietBi.GetGroups())
-        {
-            if (nhom.Code.StartsWith("NH-", StringComparison.OrdinalIgnoreCase) &&
-                int.TryParse(nhom.Code[3..], out int so) && so >= soTiep)
-            {
-                soTiep = so + 1;
-            }
-        }
-
         try
         {
+            int soTiep = 1;
+            foreach (DeviceGroup nhom in Kho.ThietBi.GetGroups())
+            {
+                if (nhom.Code.StartsWith("NH-", StringComparison.OrdinalIgnoreCase) &&
+                    int.TryParse(nhom.Code[3..], out int so) && so >= soTiep)
+                {
+                    soTiep = so + 1;
+                }
+            }
             Kho.ThietBi.AddGroup($"NH-{soTiep:000}", tenNhom);
         }
-        catch (Microsoft.Data.Sqlite.SqliteException loi)
+        catch (Microsoft.Data.Sqlite.SqliteException loi) when (loi.SqliteExtendedErrorCode == 2067)
         {
-            return KetQuaThaoTac.That($"Không thêm được nhóm: {loi.Message}");
+            return KetQuaThaoTac.That("Tên nhóm đã tồn tại. Vui lòng chọn tên khác.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return KetQuaThaoTac.That("Không thêm được nhóm. Vui lòng làm mới và thử lại.");
         }
 
         GhiThaoTac($"Thêm nhóm thiết bị \"{tenNhom}\".", "admin", null, "GhepNoiThietBi");
@@ -201,9 +205,20 @@ public sealed class DichVuGiamSatSqlite : IDichVuGiamSat
             return KetQuaThaoTac.That("Tên nhóm phải từ 2 đến 60 ký tự.");
         }
 
-        if (!Kho.ThietBi.RenameGroup(maNhom, tenMoi))
+        try
         {
-            return KetQuaThaoTac.That("Không tìm thấy nhóm cần đổi tên.");
+            if (!Kho.ThietBi.RenameGroup(maNhom, tenMoi))
+            {
+                return KetQuaThaoTac.That("Không tìm thấy nhóm cần đổi tên.");
+            }
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException loi) when (loi.SqliteExtendedErrorCode == 2067)
+        {
+            return KetQuaThaoTac.That("Tên nhóm đã tồn tại. Vui lòng chọn tên khác.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return KetQuaThaoTac.That("Không đổi được tên nhóm. Vui lòng làm mới và thử lại.");
         }
 
         GhiThaoTac($"Đổi tên nhóm {maNhom} thành \"{tenMoi}\".", "admin", null, "GhepNoiThietBi");
