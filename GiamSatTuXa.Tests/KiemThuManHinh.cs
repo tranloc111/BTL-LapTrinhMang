@@ -1,11 +1,14 @@
 using System.Net;
 using System.Net.Sockets;
 using GiamSatTuXa.DungChung.DichVu;
+using GiamSatTuXa.DungChung.DuLieu;
 using GiamSatTuXa.DungChung.GiaoThuc;
 using GiamSatTuXa.DungChung.Kho;
 using GiamSatTuXa.DungChung.MoHinh;
+using GiamSatTuXa.MayChu.DataProvider;
 using GiamSatTuXa.MayChu.Networking;
 using GiamSatTuXa.MayChu.NhatKy;
+using GiamSatTuXa.MayChu.Storage;
 using Microsoft.Data.Sqlite;
 
 namespace GiamSatTuXa.Tests;
@@ -13,6 +16,75 @@ namespace GiamSatTuXa.Tests;
 internal static class KiemThuManHinh
 {
     private static readonly byte[] Jpeg = { 0xFF, 0xD8, 0xFF, 0xD9 };
+
+    public static async Task KiemTraDoiDiaChiAsync()
+    {
+        using var duLieu = new DuLieuThu();
+        var kho = duLieu.Kho;
+        var dashboard = new NhaCungCapDuLieu(kho).Dashboard();
+        var tuyChon = new UngDungOptions { ViewPort = CongTrong() };
+        var cu = kho.CauHinh.Get() with { ServerAddress = "127.0.0.1", DataPort = CongTrong(), ScreenPort = CongTrong() };
+        foreach (string ip in new[] { "0.0.0.0", "::", "192.0.2.254", "khong-hop-le" })
+            That(DiaChiMayChu.KiemTra(ip, cu.DataPort, cu.ScreenPort, tuyChon.ViewPort) is not null,
+                $"Không cho phép IP {ip}.");
+        kho.CauHinh.Save(cu, "admin");
+        That(!dashboard.GetServerInfo().Running && dashboard.GetServerInfo().DataPort == cu.DataPort,
+            "Khi chưa chạy, Ghép nối phải đọc cổng đã lưu.");
+
+        var mayChu = new MayChuTcp(tuyChon, kho, new GhiNhatKyMayChu(duLieu.ThuMuc, kho.NhatKy));
+        using var huy = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        Task chay = mayChu.ChayAsync(huy.Token);
+        try
+        {
+            using var phienCu = new TcpClient();
+            await phienCu.ConnectAsync(IPAddress.Loopback, cu.DataPort, huy.Token);
+            var ipMoi = DiaChiMayChu.LayDanhSach().Contains(IPAddress.IPv6Loopback)
+                ? IPAddress.IPv6Loopback : IPAddress.Loopback;
+            using var chanCong = new TcpListener(ipMoi, 0);
+            chanCong.Start();
+            var moi = cu with
+            {
+                ServerAddress = ipMoi.ToString(), DataPort = CongTrong(),
+                ScreenPort = ((IPEndPoint)chanCong.LocalEndpoint).Port
+            };
+            kho.CauHinh.Save(moi, "admin");
+            await ChoAsync(() => kho.NhatKy.GetAll().Any(d => d.Level == "Error" &&
+                d.Source == "Server" && d.Content.Contains(moi.ScreenPort.ToString())));
+            var trangThai = dashboard.GetServerInfo();
+            That(trangThai.Running && trangThai.Address == cu.ServerAddress && trangThai.DataPort == cu.DataPort,
+                "Khi một cổng bận, trạng thái phải giữ địa chỉ cũ.");
+            using var kiemTra = new TcpClient();
+            await kiemTra.ConnectAsync(IPAddress.Loopback, cu.DataPort, huy.Token);
+            chanCong.Stop();
+            await ChoAsync(() => dashboard.GetServerInfo() is { Running: true } tt &&
+                tt.Address == moi.ServerAddress && tt.DataPort == moi.DataPort && tt.ScreenPort == moi.ScreenPort);
+            foreach (int cong in new[] { moi.DataPort, moi.ScreenPort, tuyChon.ViewPort })
+            {
+                using var client = new TcpClient(ipMoi.AddressFamily);
+                await client.ConnectAsync(ipMoi, cong, huy.Token);
+            }
+            var dangNghe = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+            That(!dangNghe.Contains(new IPEndPoint(IPAddress.Loopback, cu.DataPort)), "Phải đóng cổng dữ liệu cũ.");
+            if (ipMoi.Equals(IPAddress.IPv6Loopback))
+                That(!dangNghe.Contains(new IPEndPoint(IPAddress.Loopback, tuyChon.ViewPort)), "Phải đóng IP xem cũ.");
+            string ma = TaoThietBi(kho);
+            await GuiThongSoAsync(phienCu, ma, kho.ThietBi.GetPairingToken(ma)!, huy.Token);
+
+            // Đổi cổng trên cùng IP, dùng lại cổng màn hình cũ để nhận dữ liệu.
+            var doiCong = moi with { DataPort = moi.ScreenPort, ScreenPort = moi.DataPort };
+            kho.CauHinh.Save(doiCong, "admin");
+            await ChoAsync(() => dashboard.GetServerInfo().DataPort == doiCong.DataPort);
+            using var phienMoi = new TcpClient(ipMoi.AddressFamily);
+            await phienMoi.ConnectAsync(ipMoi, doiCong.DataPort, huy.Token);
+            await GuiThongSoAsync(phienMoi, ma, kho.ThietBi.GetPairingToken(ma)!, huy.Token);
+        }
+        finally
+        {
+            huy.Cancel();
+            try { await chay; }
+            catch (OperationCanceledException) { }
+        }
+    }
 
     public static async Task KiemTraH264Async()
     {
@@ -41,10 +113,12 @@ internal static class KiemThuManHinh
         That(!nghe.Kenh.Reader.TryRead(out _), "Không phát tiếp P-frame sau khi mất khung tham chiếu.");
         phien.Gui(khoa);
         That(nghe.Kenh.Reader.TryRead(out _), "Phải phục hồi ở IDR tiếp theo.");
+        phien.Gui(phuThuoc);
         var moi = hub.BatDau("TEST", new ThongDiep { CodecManHinh = H264AnnexB.Codec });
         That(!hub.KetThuc("TEST", phien) && ReferenceEquals(hub.Tim("TEST"), moi),
             "Stream cũ đóng không được đóng stream vừa nối lại.");
-        That(nghe.Kenh.Reader.Completion.IsCompleted, "Ngắt stream phải đóng người xem và bỏ ảnh cũ.");
+        That(!nghe.Kenh.Reader.TryRead(out _) && nghe.Kenh.Reader.Completion.IsCompleted,
+            "Thay phiên phải đóng người xem và bỏ cả khung đang chờ của phiên cũ.");
     }
 
     private sealed class LuongChiaNho(byte[] data, int toiDa) : MemoryStream(data)
@@ -70,6 +144,155 @@ internal static class KiemThuManHinh
         kho.ThietBi.UpsertFromTelemetry(ThongSo(ma), true);
         That(kho.GiamSat.GetLatestFrame(ma) is null, "Máy nối lại không được hiển thị ảnh của phiên đã kết thúc.");
         That(kho.GiamSat.GetSessions().Single(p => p.Id == phien).EndedAt is not null, "Phải lưu thời gian kết thúc.");
+    }
+
+    public static void KiemTraChoDuLieuDau()
+    {
+        using var duLieu = new DuLieuThu();
+        var kho = duLieu.Kho;
+        var luuTru = new QuanLyLuuTru(kho);
+        string ma = TaoThietBi(kho);
+        That(kho.ThietBi.GetDevice(ma)?.State == DeviceState.Offline, "Máy vừa duyệt chưa có dữ liệu.");
+        kho.GiamSat.EnsureStreamingSession(ma, "tester", "800 x 600");
+        string phien = kho.GiamSat.GetSessions().Single().Id;
+        kho.GiamSat.InsertFrame(ma, DateTime.Now, Jpeg);
+        luuTru.XacDinhOffline(kho.CauHinh.Get());
+        That(kho.GiamSat.GetLatestFrame(ma) is null, "Máy Offline không được trả ảnh.");
+        kho.ThietBi.UpsertFromTelemetry(ThongSo(ma), true);
+        var dashboard = new NhaCungCapDuLieu(kho).Dashboard();
+        That(dashboard.GetScreenSessions().Any(p => p.Id == phien && p.State == ScreenSessionState.Sharing),
+            "Nhịp kiểm tra Offline đã đóng phiên trước gói dữ liệu đầu tiên của máy vừa duyệt.");
+        luuTru.GhiNgatKetNoi(ma);
+        That(dashboard.GetScreenSessions().Single(p => p.Id == phien).State == ScreenSessionState.Ended,
+            "Ngắt kết nối thật phải đóng phiên ngay.");
+    }
+
+    public static void KiemTraLichSuDai()
+    {
+        using var duLieu = new DuLieuThu();
+        var kho = duLieu.Kho;
+        string ma = TaoThietBi(kho);
+        kho.ThietBi.UpsertFromTelemetry(ThongSo(ma), true);
+        kho.GiamSat.EnsureStreamingSession(ma, "tester", "800 x 600");
+        using var ketNoi = kho.Database.MoKetNoi();
+        using var lenh = ketNoi.CreateCommand();
+        lenh.CommandText = """
+            WITH RECURSIVE ds(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ds WHERE i < 501)
+            INSERT INTO screen_sessions(id, device_code, user_name, resolution, started_at, ended_at, status, viewer)
+            SELECT 'cu-' || i, $ma, 'test', '800 x 600', $luc, $luc, 'Ended', 'test' FROM ds;
+            """;
+        lenh.Parameters.AddWithValue("$ma", TaoThietBi(kho));
+        lenh.Parameters.AddWithValue("$luc", SqliteData.Iso(DateTime.Now.AddSeconds(1)));
+        lenh.ExecuteNonQuery();
+        var dashboard = new NhaCungCapDuLieu(kho).Dashboard();
+        That(dashboard.GetScreenSessions().Any(p => p.DeviceCode == ma && p.State == ScreenSessionState.Sharing),
+            "Lịch sử của máy khác đã đẩy phiên đang chia sẻ ra khỏi lưới.");
+    }
+
+    public static void KiemTraHanLuuPhien()
+    {
+        using var duLieu = new DuLieuThu();
+        var kho = duLieu.Kho;
+        string ma = TaoThietBi(kho);
+        kho.ThietBi.UpsertFromTelemetry(ThongSo(ma), true);
+        string cu = kho.GiamSat.OpenSession(ma, "tester");
+        kho.GiamSat.EndSession(cu, "tester");
+        string moi = kho.GiamSat.OpenSession(ma, "tester");
+        DateTime moc = DateTime.Now.AddMinutes(1);
+        kho.ThietBi.Cleanup(moc, moc);
+        IScreenRepository phien = kho.GiamSat;
+        That(phien.Get(moi)?.State == ScreenSessionState.Sharing, "Dọn tài nguyên đã xóa phiên đang hoạt động.");
+        That(phien.Get(cu) is not null, "Dọn tài nguyên không được dùng thời hạn tài nguyên để xóa lịch sử màn hình.");
+        phien.Cleanup(moc);
+        That(phien.Get(moi)?.State == ScreenSessionState.Sharing && phien.Get(cu) is null,
+            "Chỉ xóa lịch sử phiên đã kết thúc quá hạn.");
+    }
+
+    public static async Task KiemTraMayChuThuHaiAsync()
+    {
+        using var duLieu = new DuLieuThu();
+        var kho = duLieu.Kho;
+        var tuyChon = new UngDungOptions { DataPort = CongTrong(), ScreenPort = CongTrong(), ViewPort = CongTrong() };
+        var nhatKy = new GhiNhatKyMayChu(duLieu.ThuMuc, kho.NhatKy);
+        using var huy = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        string ma = TaoThietBi(kho);
+        kho.ThietBi.UpsertFromTelemetry(ThongSo(ma), true);
+        string cu = kho.GiamSat.OpenSession(ma, "tester");
+        Task chay = new MayChuTcp(tuyChon, kho, nhatKy).ChayAsync(huy.Token);
+        Task banSao = Task.CompletedTask;
+        try
+        {
+            IScreenRepository ds = kho.GiamSat;
+            That(ds.Get(cu)?.State == ScreenSessionState.Ended, "Máy chủ đầu tiên phải dọn phiên còn treo.");
+            kho.GiamSat.EnsureStreamingSession(ma, "tester", "800 x 600");
+            banSao = new MayChuTcp(tuyChon, kho, nhatKy).ChayAsync(huy.Token);
+            await ChoAsync(() => kho.NhatKy.GetAll().Any(d => d.Level == "Error" && d.Content.Contains(tuyChon.DataPort.ToString())));
+            That(ds.GetSessions().Count(p => p.State == ScreenSessionState.Sharing) == 1,
+                "Bản Server không mở được cổng đã đóng phiên của Server đang chạy.");
+        }
+        finally
+        {
+            huy.Cancel();
+            try { await Task.WhenAll(chay, banSao); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    public static async Task KiemTraMatRiengDuLieuAsync()
+    {
+        using var duLieu = new DuLieuThu();
+        var kho = duLieu.Kho;
+        var tuyChon = new UngDungOptions { DataPort = CongTrong(), ScreenPort = CongTrong(), ViewPort = CongTrong() };
+        using var huy = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var ct = huy.Token;
+        var chay = new MayChuTcp(tuyChon, kho, new GhiNhatKyMayChu(duLieu.ThuMuc)).ChayAsync(ct);
+        try
+        {
+            string ma = TaoThietBi(kho);
+            string token = kho.ThietBi.GetPairingToken(ma)!;
+            using var data = new TcpClient();
+            await data.ConnectAsync(IPAddress.Loopback, tuyChon.DataPort, ct);
+            await GuiThongSoAsync(data, ma, token, ct);
+            using var hinh = new TcpClient();
+            await hinh.ConnectAsync(IPAddress.Loopback, tuyChon.ScreenPort, ct);
+            var batTay = new ThongDiep { Loai = LoaiThongDiep.ManHinh, Token = token, DeviceCode = ma };
+            await XuLyGoiTinTcp.GuiJsonAsync(hinh.GetStream(), batTay, ct);
+            That((await XuLyGoiTinTcp.NhanJsonAsync<ThongDiep>(hinh.GetStream(), ct))?.ThanhCong == true,
+                "Không mở được kênh hình thử nghiệm.");
+            await XuLyGoiTinTcp.GuiKhungNhiPhanAsync(hinh.GetStream(), Jpeg, ct);
+            await ChoAsync(() => kho.GiamSat.GetSessions().Any(p => p.State == ScreenSessionState.Sharing));
+            data.Dispose();
+            await ChoAsync(() => kho.ThietBi.GetDevice(ma)?.State == DeviceState.Offline);
+            using var han = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            try
+            {
+                That(await hinh.GetStream().ReadAsync(new byte[1], han.Token) == 0, "Còn dữ liệu từ kênh cũ.");
+            }
+            catch (OperationCanceledException) when (han.IsCancellationRequested)
+            {
+                throw new InvalidOperationException("Kênh hình cũ vẫn mở sau khi mất kết nối dữ liệu cuối cùng.");
+            }
+            using var noiLai = new TcpClient();
+            await noiLai.ConnectAsync(IPAddress.Loopback, tuyChon.DataPort, ct);
+            await GuiThongSoAsync(noiLai, ma, token, ct);
+            That(kho.GiamSat.GetLatestFrame(ma) is null && kho.GiamSat.GetSessions().All(p => p.State == ScreenSessionState.Ended),
+                "Kết nối lại không được phục hồi ảnh của phiên cũ.");
+            using var chiaSeLai = new TcpClient();
+            await chiaSeLai.ConnectAsync(IPAddress.Loopback, tuyChon.ScreenPort, ct);
+            await XuLyGoiTinTcp.GuiJsonAsync(chiaSeLai.GetStream(), batTay, ct);
+            That((await XuLyGoiTinTcp.NhanJsonAsync<ThongDiep>(chiaSeLai.GetStream(), ct))?.ThanhCong == true,
+                "Không thể mở lại kênh hình.");
+            byte[] anhMoi = [0xFF, 0xD8, 1, 0xFF, 0xD9];
+            await XuLyGoiTinTcp.GuiKhungNhiPhanAsync(chiaSeLai.GetStream(), anhMoi, ct);
+            await ChoAsync(() => kho.GiamSat.GetSessions().Count(p => p.State == ScreenSessionState.Sharing) == 1);
+            await ChoAsync(() => kho.GiamSat.GetLatestFrame(ma)?.SequenceEqual(anhMoi) == true);
+        }
+        finally
+        {
+            huy.Cancel();
+            try { await chay; }
+            catch (OperationCanceledException) { }
+        }
     }
 
     public static async Task KiemTraNgatKetNoiAsync()
@@ -109,6 +332,8 @@ internal static class KiemThuManHinh
                 }, huyBo.Token);
                 ThongDiep? batTay = await XuLyGoiTinTcp.NhanJsonAsync<ThongDiep>(manHinh.GetStream(), huyBo.Token);
                 That(batTay?.ThanhCong == true, "Bắt tay màn hình phải thành công.");
+                That(!kho.GiamSat.GetSessions().Any(p => p.DeviceCode == ma && p.State == ScreenSessionState.Sharing),
+                    "Không báo đang chia sẻ khi chưa nhận khung hình.");
                 await XuLyGoiTinTcp.GuiKhungNhiPhanAsync(manHinh.GetStream(), Jpeg, huyBo.Token);
                 await ChoAsync(() => kho.GiamSat.GetSessions().Any(p => p.DeviceCode == ma && p.State == ScreenSessionState.Sharing));
                 if (dotNgot)
@@ -142,11 +367,31 @@ internal static class KiemThuManHinh
             byte[] pframe = { 0, 0, 0, 1, 9, 0x30, 0, 0, 1, 0x41, 0x13 };
             await XuLyGoiTinTcp.GuiKhungNhiPhanAsync(phatVideo.GetStream(), idr, huyBo.Token);
             await ChoAsync(() => kho.GiamSat.GetSessions().Any(p => p.DeviceCode == maVideo));
+            foreach (string loai in new[] { LoaiThongDiep.TheoDoiDuLieu, LoaiThongDiep.XemManHinh })
+            {
+                using var khach = new TcpClient();
+                await khach.ConnectAsync(IPAddress.Loopback, tuyChon.ViewPort, huyBo.Token);
+                await XuLyGoiTinTcp.GuiJsonAsync(khach.GetStream(), new ThongDiep { Loai = loai, DeviceCode = maVideo }, huyBo.Token);
+                var traLoi = await XuLyGoiTinTcp.NhanJsonAsync<ThongDiep>(khach.GetStream(), huyBo.Token);
+                That(traLoi is { ThanhCong: false, ChieuRongKhung: 0 }, $"Phải từ chối {loai} chưa xác thực.");
+            }
+            var (hash, salt, lap) = BamMatKhau.Tao("test-only");
+            kho.TaiKhoan.Insert("viewer", "Viewer", AccountRole.Admin, hash, salt, lap, DateTime.Now, false);
+            string phien = kho.PhienXem.MoPhien("viewer", "test-only") ?? throw new Exception("Thiếu phiên Admin");
+            using var suKien = new TcpClient();
+            await suKien.ConnectAsync(IPAddress.Loopback, tuyChon.ViewPort, huyBo.Token);
+            var dangKy = new ThongDiep { Loai = LoaiThongDiep.TheoDoiDuLieu,
+                Token = kho.PhienXem.CapVe(phien, LoaiThongDiep.TheoDoiDuLieu) };
+            await XuLyGoiTinTcp.GuiJsonAsync(suKien.GetStream(), dangKy, huyBo.Token);
+            That((await XuLyGoiTinTcp.NhanJsonAsync<ThongDiep>(suKien.GetStream(), huyBo.Token))?.ThanhCong == true,
+                "Admin phải đăng ký được sự kiện.");
+            That(kho.PhienXem.DungVe(dangKy) is null, "Vé chỉ được dùng một lần.");
             using var xemVideo = new TcpClient { NoDelay = true };
             await xemVideo.ConnectAsync(IPAddress.Loopback, tuyChon.ViewPort, huyBo.Token);
             await XuLyGoiTinTcp.GuiJsonAsync(xemVideo.GetStream(), new ThongDiep
             {
-                Loai = LoaiThongDiep.XemManHinh, DeviceCode = maVideo
+                Loai = LoaiThongDiep.XemManHinh, DeviceCode = maVideo,
+                Token = kho.PhienXem.CapVe(phien, LoaiThongDiep.XemManHinh, maVideo)
             }, huyBo.Token);
             ThongDiep? ackVideo = await XuLyGoiTinTcp.NhanJsonAsync<ThongDiep>(xemVideo.GetStream(), huyBo.Token);
             That(ackVideo?.ThanhCong == true && ackVideo.CodecManHinh == H264AnnexB.Codec
@@ -161,6 +406,13 @@ internal static class KiemThuManHinh
             phatVideo.Dispose();
             That(await XuLyGoiTinTcp.NhanKhungNhiPhanAsync(xemVideo.GetStream(), 1024, huyBo.Token) is null,
                 "Client ngắt stream phải đóng ngay socket người xem.");
+            var ketThuc = await XuLyGoiTinTcp.NhanJsonAsync<ThongDiep>(suKien.GetStream(), huyBo.Token);
+            That(ketThuc?.Loai == LoaiThongDiep.CapNhatDuLieu && ketThuc.DeviceCode == maVideo,
+                "Phiên Admin phải nhận sự kiện kết thúc chia sẻ trước khi khóa tài khoản.");
+            kho.TaiKhoan.UpdateState("viewer", AccountState.Locked);
+            using var hanDong = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            That(await XuLyGoiTinTcp.NhanJsonAsync<ThongDiep>(suKien.GetStream(), hanDong.Token) is null,
+                "Phải đóng kênh sự kiện khi tài khoản bị khóa.");
         }
         finally
         {
