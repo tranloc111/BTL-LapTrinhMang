@@ -534,6 +534,15 @@ public sealed class KhoThietBi : IDeviceRepository
     {
         using SqliteConnection ketNoi = _database.MoKetNoi();
         using SqliteTransaction giaoDich = ketNoi.BeginTransaction();
+        using var luuTru = ketNoi.CreateCommand();
+        luuTru.Transaction = giaoDich;
+        luuTru.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'archived_alerts';";
+        if (luuTru.ExecuteScalar() is not null)
+        {
+            luuTru.CommandText = "DELETE FROM archived_alerts WHERE created_at < $alert;";
+            luuTru.Parameters.AddWithValue("$alert", SqliteData.Iso(alertOlderThan));
+            luuTru.ExecuteNonQuery();
+        }
         string[] cauLenh =
         {
             "DELETE FROM resource_samples WHERE recorded_at < $resource;",
@@ -544,8 +553,7 @@ public sealed class KhoThietBi : IDeviceRepository
             "DELETE FROM screen_frames WHERE captured_at < $resource;",
             "DELETE FROM input_points WHERE recorded_at < $resource;",
             "DELETE FROM user_sessions WHERE started_at < $resource;",
-            "DELETE FROM input_sessions WHERE started_at < $resource;",
-            "DELETE FROM screen_sessions WHERE started_at < $resource;"
+            "DELETE FROM input_sessions WHERE started_at < $resource;"
         };
 
         foreach (string sql in cauLenh)
