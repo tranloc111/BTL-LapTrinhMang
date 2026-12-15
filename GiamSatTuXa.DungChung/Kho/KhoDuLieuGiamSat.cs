@@ -656,7 +656,7 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
                 INSERT INTO user_sessions(id, device_code, windows_account, started_at, ended_at, status,
                                           lock_state, duration_seconds, active)
                 VALUES ($id, $device, $account, $started, $ended, $status, $lock, $duration, $active)
-                ON CONFLICT(id) DO UPDATE SET
+                ON CONFLICT(device_code, id) DO UPDATE SET
                     ended_at = excluded.ended_at, status = excluded.status, lock_state = excluded.lock_state,
                     duration_seconds = excluded.duration_seconds, active = excluded.active;
                 """;
@@ -1045,18 +1045,18 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
             FROM keylog_entries k
             JOIN devices d ON d.code = k.device_code
             WHERE k.captured_at >= $from AND k.captured_at <= $to
-              AND ($device IS NULL OR k.device_code = $device OR d.display_name LIKE $likeDevice)
-              AND ($likeKeyword IS NULL OR k.text LIKE $likeKeyword
-                   OR k.window_title LIKE $likeKeyword
-                   OR k.process_name LIKE $likeKeyword)
+              AND ($device IS NULL OR k.device_code = $device OR d.display_name LIKE $likeDevice ESCAPE '!')
+              AND ($likeKeyword IS NULL OR k.text LIKE $likeKeyword ESCAPE '!'
+                   OR k.window_title LIKE $likeKeyword ESCAPE '!'
+                   OR k.process_name LIKE $likeKeyword ESCAPE '!')
             ORDER BY k.captured_at DESC, k.id DESC
             LIMIT $limit;
             """;
         lenh.Parameters.AddWithValue("$from", SqliteData.Iso(from));
         lenh.Parameters.AddWithValue("$to", SqliteData.Iso(to));
         lenh.Parameters.AddWithValue("$device", string.IsNullOrWhiteSpace(deviceCode) ? DBNull.Value : deviceCode);
-        lenh.Parameters.AddWithValue("$likeDevice", string.IsNullOrWhiteSpace(deviceCode) ? DBNull.Value : $"%{deviceCode}%");
-        lenh.Parameters.AddWithValue("$likeKeyword", string.IsNullOrWhiteSpace(keyword) ? DBNull.Value : $"%{keyword}%");
+        lenh.Parameters.AddWithValue("$likeDevice", SqliteData.MauTimKiem(deviceCode));
+        lenh.Parameters.AddWithValue("$likeKeyword", SqliteData.MauTimKiem(keyword));
         lenh.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 5000));
 
         using SqliteDataReader doc = lenh.ExecuteReader();
@@ -1094,15 +1094,15 @@ public sealed class KhoDuLieuGiamSat : ITelemetryRepository, IAlertRepository, I
             FROM keylog_entries k
             JOIN devices d ON d.code = k.device_code
             WHERE k.captured_at >= $from AND k.captured_at <= $to
-              AND ($likeKeyword IS NULL OR k.text LIKE $likeKeyword
-                   OR k.window_title LIKE $likeKeyword
-                   OR k.process_name LIKE $likeKeyword)
+              AND ($likeKeyword IS NULL OR k.text LIKE $likeKeyword ESCAPE '!'
+                   OR k.window_title LIKE $likeKeyword ESCAPE '!'
+                   OR k.process_name LIKE $likeKeyword ESCAPE '!')
             GROUP BY k.device_code, d.display_name
             ORDER BY last_at DESC;
             """;
         lenh.Parameters.AddWithValue("$from", SqliteData.Iso(from));
         lenh.Parameters.AddWithValue("$to", SqliteData.Iso(to));
-        lenh.Parameters.AddWithValue("$likeKeyword", string.IsNullOrWhiteSpace(keyword) ? DBNull.Value : $"%{keyword.Trim()}%");
+        lenh.Parameters.AddWithValue("$likeKeyword", SqliteData.MauTimKiem(keyword));
 
         using SqliteDataReader doc = lenh.ExecuteReader();
         while (doc.Read())
