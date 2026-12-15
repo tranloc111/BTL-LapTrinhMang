@@ -64,10 +64,11 @@ public sealed class ClientAgent
         _runner = new CollectorRunner(collectors, _khoTelemetry);
         _clientTcp = new ClientTcp(_cauHinh, ghepNoi, () => _khoTelemetry.LayBanGhiGui());
         _keylog.CoDoanMoi += (_, _) => _clientTcp.GuiNgay();
-        _clientTcp.XuLyPhanHoi = phanHoi =>
+        _clientTcp.XuLyPhanHoi += phanHoi =>
         {
             _canhBao.CapNhatNguong(phanHoi);
             ApDungChuKyGui(phanHoi);
+            _keylog.DatChoPhepGhi(_cauHinh.DaDuyet);
         };
         _streamManHinh = new ScreenStreamClient(_cauHinh, ct => _chupManHinh.ChupJpegAsync(ct));
 
@@ -101,6 +102,10 @@ public sealed class ClientAgent
 
     public void KhoiDong()
     {
+        // Chỉ ghi keylog khi đã được Admin duyệt (DaDuyet). Trước đó hook vẫn chạy
+        // nhưng GhiPhim bỏ qua và buffer luôn rỗng, không đệm dữ liệu chờ duyệt.
+        // DatChoPhepGhi được đồng bộ lại ở mỗi phản hồi Server (xem constructor).
+        _keylog.DatChoPhepGhi(_cauHinh.DaDuyet);
         _clientTcp.TrangThaiThayDoi += (_, suKien) =>
         {
             lock (_khoaPhien)
@@ -111,6 +116,8 @@ public sealed class ClientAgent
                 {
                     _huyChiaSe?.Cancel();
                     _trangThaiManHinh = null;
+                    // Mất kết nối đã xác nhận: giữ nguyên DatChoPhepGhi theo DaDuyet
+                    // (đã xử lý ở XuLyPhanHoi), không tự chặn khi chỉ là rớt mạng tạm.
                 }
                 PhatHienThi();
             }
