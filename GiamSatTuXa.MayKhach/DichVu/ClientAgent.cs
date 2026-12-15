@@ -23,8 +23,11 @@ public sealed class ClientAgent
     private readonly CollectorRunner _runner;
     private readonly ClientTcp _clientTcp;
     private readonly ScreenStreamClient _streamManHinh;
+    private readonly object _khoaPhien = new();
     private CancellationTokenSource? _huyBo;
-    private Task[] _cacTacVu = Array.Empty<Task>();
+    private CancellationTokenSource? _huyChiaSe;
+    private Task _tacVuDuLieu = Task.CompletedTask;
+    private Task _tacVuManHinh = Task.CompletedTask;
 
     /// <summary>
     /// Trạng thái kết nối DỮ LIỆU (cổng 9100). Đây là trạng thái "thật" của Agent:
@@ -70,7 +73,7 @@ public sealed class ClientAgent
 
         TrangThaiHienTai = _cauHinh.DaDuyet
             ? new TrangThaiEventArgs(
-                LoaiTrangThai.DaKetNoi,
+                LoaiTrangThai.DangKetNoi,
                 $"Đã lưu GUID {_cauHinh.DeviceCode}, đang kết nối lại...")
             : new TrangThaiEventArgs(
                 LoaiTrangThai.ChuaKetNoi,
@@ -82,8 +85,7 @@ public sealed class ClientAgent
     public event EventHandler<TrangThaiEventArgs>? TrangThaiThayDoi;
 
     /// <summary>
-    /// Cảnh báo KHÔNG phải lỗi kết nối (lỗi Collector, lỗi stream màn hình).
-    /// Form chỉ cập nhật dòng chi tiết + footer, không đổi tiêu đề và không bật lại nút Kết nối.
+    /// Cảnh báo từ Collector, tách riêng khỏi trạng thái kết nối và chia sẻ màn hình.
     /// </summary>
     public event EventHandler<TrangThaiEventArgs>? TrangThaiCanhBaoThayDoi;
 
@@ -95,24 +97,32 @@ public sealed class ClientAgent
 
     public bool DaDuyet => _cauHinh.DaDuyet;
 
-    public bool DangGiamSatManHinh => _streamManHinh.GiamSat;
+    public bool DangGiamSatManHinh => TrangThaiHienTai.Loai == LoaiTrangThai.DangGiamSatManHinh;
 
     public void KhoiDong()
     {
         _clientTcp.TrangThaiThayDoi += (_, suKien) =>
         {
-            _trangThaiKetNoi = suKien;
-            PhatHienThi();
+            lock (_khoaPhien)
+            {
+                if (_huyBo is not { IsCancellationRequested: false }) return;
+                _trangThaiKetNoi = suKien;
+                if (suKien.Loai != LoaiTrangThai.DaKetNoi)
+                {
+                    _huyChiaSe?.Cancel();
+                    _trangThaiManHinh = null;
+                }
+                PhatHienThi();
+            }
         };
 
         _streamManHinh.TrangThaiThayDoi += (_, suKien) =>
         {
-            _trangThaiManHinh = suKien;
-            PhatHienThi();
-
-            if (suKien.Loai == LoaiTrangThai.LoiManHinh)
+            lock (_khoaPhien)
             {
-                TrangThaiCanhBaoThayDoi?.Invoke(this, suKien);
+                if (_huyChiaSe is not { IsCancellationRequested: false }) return;
+                _trangThaiManHinh = suKien;
+                PhatHienThi();
             }
         };
 
@@ -129,18 +139,68 @@ public sealed class ClientAgent
     /// <summary>Bắt đầu mạng. Lần đầu Form gọi sau khi bấm Kết nối; lần sau có GUID thì Program gọi ngay.</summary>
     public void BatDauKetNoi()
     {
-        if (_huyBo is not null)
+        lock (_khoaPhien)
         {
-            return;
+            if (_huyBo is not null) return;
+            _huyBo = new CancellationTokenSource();
+            CancellationToken token = _huyBo.Token;
+            _trangThaiKetNoi = new TrangThaiEventArgs(LoaiTrangThai.DangKetNoi, "Đang kết nối tới Server...");
+            _tacVuDuLieu = Task.Run(() => _clientTcp.ChayAsync(token));
+            PhatHienThi();
         }
+    }
 
-        _huyBo = new CancellationTokenSource();
-        CancellationToken token = _huyBo.Token;
-        _cacTacVu = new[]
+    /// <summary>Mỗi lần chia sẻ cần thao tác tại Client trên kết nối dữ liệu đã xác nhận.</summary>
+    public void BatDauChiaSe()
+    {
+        lock (_khoaPhien)
         {
-            Task.Run(() => _clientTcp.ChayAsync(token), CancellationToken.None),
-            Task.Run(() => _streamManHinh.ChayAsync(token), CancellationToken.None)
-        };
+            if (_huyBo is not { IsCancellationRequested: false } || _huyChiaSe is not null ||
+                !DaDuyet || _trangThaiKetNoi.Loai != LoaiTrangThai.DaKetNoi) return;
+
+            var nguon = CancellationTokenSource.CreateLinkedTokenSource(_huyBo.Token);
+            _huyChiaSe = nguon;
+            _trangThaiManHinh = new TrangThaiEventArgs(LoaiTrangThai.DangMoChiaSe,
+                $"Đang mở phiên chia sẻ với {_cauHinh.IpAddress} trên cổng {_cauHinh.ScreenPort}...");
+            _tacVuManHinh = Task.Run(() => ChiaSeAsync(nguon));
+            PhatHienThi();
+        }
+    }
+
+    public void DungChiaSe()
+    {
+        lock (_khoaPhien) _huyChiaSe?.Cancel();
+    }
+
+    private async Task ChiaSeAsync(CancellationTokenSource nguon)
+    {
+        TrangThaiEventArgs? canhBao = null;
+        try
+        {
+            await _streamManHinh.ChayAsync(nguon.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (nguon.IsCancellationRequested) { }
+        catch (Exception loi) when (loi is not OutOfMemoryException)
+        {
+            string chiTiet = loi switch
+            {
+                OperationCanceledException => $"Quá thời gian chờ cổng màn hình {_cauHinh.ScreenPort}. Hãy thử lại.",
+                System.Net.Sockets.SocketException or IOException =>
+                    $"Không liên lạc được với máy chủ. Kiểm tra cổng màn hình {_cauHinh.ScreenPort}.",
+                _ => loi.Message
+            };
+            canhBao = new TrangThaiEventArgs(LoaiTrangThai.LoiManHinh, chiTiet);
+        }
+        finally
+        {
+            lock (_khoaPhien)
+            {
+                _trangThaiManHinh = nguon.IsCancellationRequested ? null : canhBao;
+                _huyChiaSe = null;
+                nguon.Dispose();
+                if (_huyBo is { IsCancellationRequested: false }) PhatHienThi();
+            }
+        }
     }
 
     /// <summary>
@@ -149,27 +209,28 @@ public sealed class ClientAgent
     /// </summary>
     public async Task NgatKetNoiAsync()
     {
-        if (_huyBo is null)
+        CancellationTokenSource nguon;
+        Task dung;
+        lock (_khoaPhien)
         {
-            return;
+            if (_huyBo is null) return;
+            nguon = _huyBo;
+            nguon.Cancel();
+            dung = Task.WhenAll(_tacVuDuLieu, _tacVuManHinh);
         }
-
-        _huyBo.Cancel();
-        try
+        try { await dung.ConfigureAwait(false); }
+        catch (OperationCanceledException) when (nguon.IsCancellationRequested) { }
+        lock (_khoaPhien)
         {
-            await Task.WhenAll(_cacTacVu).ConfigureAwait(false);
+            if (!ReferenceEquals(_huyBo, nguon)) return;
+            nguon.Dispose();
+            _huyBo = null;
+            _trangThaiManHinh = null;
+            _trangThaiKetNoi = new TrangThaiEventArgs(
+                LoaiTrangThai.ChuaKetNoi,
+                "Đã huỷ kết nối. Nhấn Kết nối để kết nối lại.");
+            PhatHienThi();
         }
-        catch (Exception)
-        {
-        }
-
-        _huyBo.Dispose();
-        _huyBo = null;
-
-        _trangThaiKetNoi = new TrangThaiEventArgs(
-            LoaiTrangThai.ChuaKetNoi,
-            "Đã huỷ kết nối. Nhấn Kết nối để kết nối lại.");
-        PhatHienThi();
     }
 
     public void LuuDiaChi(string ip, int port)
@@ -199,36 +260,17 @@ public sealed class ClientAgent
 
     public async Task DungAsync()
     {
-        if (_huyBo is not null)
-        {
-            _huyBo.Cancel();
-            try
-            {
-                await Task.WhenAll(_cacTacVu).ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-            }
-
-            _huyBo.Dispose();
-            _huyBo = null;
-        }
-
+        await NgatKetNoiAsync().ConfigureAwait(false);
         await _runner.DungAsync().ConfigureAwait(false);
         _nhapLieu.Dung();
     }
 
     /// <summary>
-    /// Bắn trạng thái hiển thị: đang có phiên xem màn hình thì bắt buộc báo
-    /// "đang được giám sát" (yêu cầu minh bạch với người dùng), ngược lại hiển thị
-    /// trạng thái kết nối dữ liệu. So sánh nội dung để tránh bắn sự kiện trùng.
+    /// Ưu tiên trạng thái chia sẻ, trở về trạng thái kết nối sau khi người dùng dừng.
     /// </summary>
     private void PhatHienThi()
     {
-        TrangThaiEventArgs hienThi =
-            _trangThaiManHinh?.Loai == LoaiTrangThai.DangGiamSatManHinh
-                ? _trangThaiManHinh
-                : _trangThaiKetNoi;
+        TrangThaiEventArgs hienThi = _trangThaiManHinh ?? _trangThaiKetNoi;
 
         if (hienThi.Loai == TrangThaiHienTai.Loai && hienThi.ThongBao == TrangThaiHienTai.ThongBao)
         {
