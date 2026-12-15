@@ -9,8 +9,6 @@ namespace GiamSatTuXa.QuanTri.Services;
 /// </summary>
 internal static class KhoDichVuDungChung
 {
-    public static string DiaChiMayChu { get; } = CauHinhUngDung.Doc().ServerAddress;
-
     private static readonly Lazy<KhoDuLieu> KhoLazy = new(() => KhoDuLieu.Mo());
     private static readonly Lazy<IDashboardDataProvider> DashboardLazy = new(() =>
         new DashboardDataProvider(
@@ -20,8 +18,7 @@ internal static class KhoDichVuDungChung
             Kho.GiamSat,
             Kho.GiamSat,
             Kho.GiamSat,
-            Kho.CauHinh.Get(),
-            DiaChiMayChu));
+            Kho.CauHinh));
 
     private static readonly Lazy<IDeviceDataProvider> ThietBiLazy = new(() =>
         new DeviceDataProvider(Kho.ThietBi, Kho.GiamSat));
@@ -31,6 +28,35 @@ internal static class KhoDichVuDungChung
     public static IDashboardDataProvider Dashboard => DashboardLazy.Value;
 
     public static IDeviceDataProvider ThietBi => ThietBiLazy.Value;
+
+    private static string? _phienXem;
+
+    public static void MoPhienXem(string ten, string matKhau)
+    {
+        DongPhienXem();
+        Volatile.Write(ref _phienXem, Kho.PhienXem.MoPhien(ten, matKhau));
+    }
+
+    public static void DongPhienXem()
+    {
+        string? phien = Interlocked.Exchange(ref _phienXem, null);
+        if (phien is not null) Kho.PhienXem.DongPhien(phien);
+    }
+
+    public static ThongDiep TaoBatTayXem(string loai, string? maThietBi = null)
+    {
+        string phien = Volatile.Read(ref _phienXem) ?? throw new UnauthorizedAccessException();
+        return new ThongDiep
+        {
+            Loai = loai,
+            DeviceCode = maThietBi,
+            Token = Kho.PhienXem.CapVe(phien, loai, maThietBi)
+        };
+    }
+
+    public static byte[]? LayAnhDuPhong(string maThietBi) =>
+        Volatile.Read(ref _phienXem) is string phien && Kho.PhienXem.ConQuyen(phien)
+            ? Kho.GiamSat.GetLatestFrame(maThietBi) : null;
 
     public static void GhiThaoTac(
         string noiDung,
