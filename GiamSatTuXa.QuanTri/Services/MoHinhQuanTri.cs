@@ -25,7 +25,7 @@ public sealed record TaiKhoanNguoiDung(
 }
 
 /// <summary>Nhóm cấu hình máy chủ (kết nối và trạng thái dịch vụ).</summary>
-public sealed record CauHinhMayChu(string DiaChiIp, int Cong, bool DangChay);
+public sealed record CauHinhMayChu(string DiaChiIp, int Cong, bool DangChay, int CongManHinh);
 
 /// <summary>Nhóm cấu hình thu thập dữ liệu và lưu trữ.</summary>
 public sealed record CauHinhThuThap(
@@ -71,12 +71,5 @@ public sealed record CauHinhHeThong(
     DateTime CapNhatLuc,
     string NguoiCapNhat)
 {
-    public static CauHinhHeThong MacDinh() => new(
-        new CauHinhMayChu("10.20.1.5", 8443, true),
-        new CauHinhThuThap(30, 5, true, true, true, true, 90),
-        new CauHinhCanhBao(90, 92, 95, 3),
-        new CauHinhBaoMat(true, true, true, 5, 1),
-        new CauHinhQuyenRiengTu(90, 365, 30, 30, true, "Thông báo trong ứng dụng + email quản trị"),
-        DateTime.Now,
-        "system");
+    public static CauHinhHeThong MacDinh() => DichVuCauHinh.MacDinh();
 }
