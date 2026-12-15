@@ -69,11 +69,11 @@ public sealed class KhoNhatKy : IAuditLogRepository
               AND ($category IS NULL OR category = $category)
               AND ($actor IS NULL OR actor = $actor COLLATE NOCASE)
               AND ($like IS NULL
-                   OR content LIKE $like
-                   OR source LIKE $like
-                   OR actor LIKE $like
-                   OR device_code LIKE $like
-                   OR category LIKE $like)
+                   OR content LIKE $like ESCAPE '!'
+                   OR source LIKE $like ESCAPE '!'
+                   OR actor LIKE $like ESCAPE '!'
+                   OR device_code LIKE $like ESCAPE '!'
+                   OR category LIKE $like ESCAPE '!')
             ORDER BY at DESC
             LIMIT $limit;
             """;
@@ -81,7 +81,7 @@ public sealed class KhoNhatKy : IAuditLogRepository
         lenh.Parameters.AddWithValue("$to", SqliteData.Iso(to == DateTime.MaxValue ? DateTime.Now.AddDays(1) : to));
         lenh.Parameters.AddWithValue("$category", string.IsNullOrWhiteSpace(category) ? DBNull.Value : category);
         lenh.Parameters.AddWithValue("$actor", string.IsNullOrWhiteSpace(actor) ? DBNull.Value : actor);
-        lenh.Parameters.AddWithValue("$like", string.IsNullOrWhiteSpace(keyword) ? DBNull.Value : $"%{keyword.Trim()}%");
+        lenh.Parameters.AddWithValue("$like", SqliteData.MauTimKiem(keyword));
         lenh.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 20_000));
 
         using SqliteDataReader doc = lenh.ExecuteReader();
