@@ -117,7 +117,7 @@ public sealed class HardwareInfoCollector : ITelemetryCollector
             using RegistryKey? khoa = Registry.LocalMachine.OpenSubKey(
                 @"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
             double ticks = Convert.ToDouble(khoa?.GetValue("InstallDate") ?? 0);
-            return ticks > 0 ? new DateTime(1601, 1, 1).AddSeconds(ticks) : null;
+            return ticks > 0 ? DateTime.UnixEpoch.AddSeconds(ticks) : null;
         }
         catch (Exception)
         {
