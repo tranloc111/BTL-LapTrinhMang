@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <Version>1.1.0</Version>
+    <!-- Môi trường build không có mạng: tắt kiểm tra lỗ hổng NuGet để tránh cảnh báo NU1900. -->
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+</Project>

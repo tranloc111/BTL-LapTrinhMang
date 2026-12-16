@@ -1,17 +1,30 @@
-namespace GiamSatTuXa.MayKhach
+using GiamSatTuXa.MayKhach.DichVu;
+using GiamSatTuXa.MayKhach.Forms;
+
+namespace GiamSatTuXa.MayKhach;
+
+internal static class Program
 {
-    public static class Program
+    [STAThread]
+    private static async Task Main(string[] args)
     {
-        /// <summary>
-        ///  The main entry point for the application.
-        /// </summary>
-        [STAThread]
-        static void Main()
+        ApplicationConfiguration.Initialize();
+
+        bool tuKetNoi = args.Any(t => string.Equals(t, "--auto-connect", StringComparison.OrdinalIgnoreCase));
+        var agent = new ClientAgent();
+
+        // Tạo Form TRƯỚC khi KhoiDong(): Form đăng ký lắng nghe sự kiện trạng thái
+        // và cảnh báo trước, không bỏ lỡ sự kiện bắn ra từ Collector/Kết nối ngay
+        // sau khi khởi động.
+        using var form = new FormConnection(agent);
+        agent.YeuCauThoat += (_, _) => form.Close();
+        form.Shown += (_, _) =>
         {
-            // To customize application configuration such as set high DPI settings or default font,
-            // see https://aka.ms/applicationconfiguration.
-            ApplicationConfiguration.Initialize();
-            Application.Run(new Form1());
-        }
+            agent.KhoiDong();
+            if (agent.DaDuyet || tuKetNoi) agent.BatDauKetNoi();
+        };
+
+        Application.Run(form);
+        await agent.DungAsync().ConfigureAwait(false);
     }
 }
