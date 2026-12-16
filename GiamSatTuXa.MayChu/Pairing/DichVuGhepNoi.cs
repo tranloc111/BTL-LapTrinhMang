@@ -131,29 +131,39 @@ public sealed class DichVuGhepNoi
 
                 if (!_thietBi.IsAllowed(yeuCau.DeviceCode))
                 {
-                    // Hai trường hợp đều trả "revoked" để Client tự xóa GUID/token và ghép
-                    // lại, nhưng phải log rõ thì mới chẩn đoán được: (a) allowed=0 là chủ
-                    // đích thu hồi; (b) thiếu row trong devices nghĩa là record Approved
-                    // không đi qua PheDuyetGhepNoi/EnsureApprovedDevice (duyệt tay ngoài luồng).
-                    bool coRowThietBi = _thietBi.FindDeviceCodeByMachineCode(yeuCau.MachineCode) is not null;
+                    // Thiết bị đã bị Quản trị xóa hoặc thu hồi quyền (allowed = 0). Thay vì trả
+                    // "revoked" vĩnh viễn làm Client kẹt không kết nối lại được, hãy hủy yêu cầu cũ
+                    // và tạo yêu cầu mới chờ Admin duyệt lại.
+                    bool coRow = _thietBi.FindDeviceCodeByMachineCode(yeuCau.MachineCode) is not null;
                     _nhatKy.CanhBao(
-                        coRowThietBi
-                            ? $"Yêu cầu {yeuCau.Id} đã duyệt nhưng thiết bị {yeuCau.DeviceCode} đang bị thu hồi quyền (allowed=0)."
-                            : $"Yêu cầu {yeuCau.Id} đã duyệt nhưng thiếu row devices cho máy {yeuCau.MachineCode} " +
-                              "(duyệt ghép nối không qua EnsureApprovedDevice).",
+                        coRow
+                            ? $"Yêu cầu {yeuCau.Id} đã duyệt nhưng thiết bị {yeuCau.DeviceCode} bị thu hồi (allowed=0), tạo yêu cầu mới chờ duyệt."
+                            : $"Yêu cầu {yeuCau.Id} đã duyệt nhưng thiếu row devices cho máy {yeuCau.MachineCode}.",
                         "Ghép nối",
                         yeuCau.DeviceCode);
+
+                    try { _yeuCau.Reject(yeuCau.Id, "Hệ thống", DateTime.Now); }
+                    catch { /* Bỏ qua nếu không reject được; vẫn tạo yêu cầu mới ở dưới. */ }
+
+                    PairingRequestRecord moi = _yeuCau.CreatePending(
+                        yeuCau.MachineCode,
+                        yeuCau.MachineName,
+                        yeuCau.IpAddress,
+                        yeuCau.OsName,
+                        yeuCau.OsVersion,
+                        yeuCau.WindowsUser);
 
                     return new ThongDiep
                     {
                         Loai = LoaiThongDiep.GhepNoiTrangThai,
-                        MaYeuCau = yeuCau.Id,
-                        DeviceCode = yeuCau.DeviceCode,
-                        ThanhCong = false,
-                        TrangThai = "revoked",
-                        ThongBao = coRowThietBi
-                            ? "Quyền giám sát của thiết bị đã bị thu hồi."
-                            : "Dữ liệu ghép nối chưa hoàn chỉnh, vui lòng duyệt lại thiết bị."
+                        MaYeuCau = moi.Id,
+                        ThanhCong = true,
+                        TrangThai = "pending",
+                        ChuKyGuiGiay = Math.Clamp(cauHinh.ClientSendIntervalSeconds, 1, 3600),
+                        NguongCpu = cauHinh.CpuThreshold,
+                        NguongRam = cauHinh.RamThreshold,
+                        NguongDisk = cauHinh.DiskThreshold,
+                        ThongBao = "Thiết bị đã bị xóa/thu hồi, yêu cầu ghép nối mới đang chờ duyệt lại."
                     };
                 }
 
