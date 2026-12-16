@@ -70,7 +70,10 @@ public sealed class ClientAgent
             ApDungChuKyGui(phanHoi);
             _keylog.DatChoPhepGhi(_cauHinh.DaDuyet);
         };
-        _streamManHinh = new ScreenStreamClient(_cauHinh, ct => _chupManHinh.ChupJpegAsync(ct));
+        _streamManHinh = new ScreenStreamClient(
+            _cauHinh,
+            ct => _chupManHinh.ChupJpegAsync(ct),
+            () => (_khoTelemetry.GiaTriCpu(), _khoTelemetry.GiaTriRam()));
 
         TrangThaiHienTai = _cauHinh.DaDuyet
             ? new TrangThaiEventArgs(
