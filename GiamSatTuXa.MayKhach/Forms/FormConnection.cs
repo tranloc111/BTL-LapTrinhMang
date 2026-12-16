@@ -33,7 +33,7 @@ public partial class FormConnection : Form
         CapNhatTrangThai(agent.TrangThaiHienTai);
     }
 
-    private void NutKetNoi_Click(object? sender, EventArgs e)
+    private async void NutKetNoi_Click(object? sender, EventArgs e)
     {
         switch (_agent.TrangThaiHienTai.Loai)
         {
@@ -59,6 +59,11 @@ public partial class FormConnection : Form
         }
 
         _agent.LuuDiaChi(_txtIp.Text, port);
+        if (_agent.TrangThaiHienTai.Loai is LoaiTrangThai.KetNoiThatBai or LoaiTrangThai.DaNgat)
+        {
+            // Vòng kết nối lại đang chờ backoff: dừng vòng cũ để thử ngay địa chỉ mới.
+            await _agent.NgatKetNoiAsync().ConfigureAwait(true);
+        }
         _agent.BatDauKetNoi();
     }
 
@@ -119,7 +124,15 @@ public partial class FormConnection : Form
 
         _lblTrangThai.Text = suKien.ThongBao;
         CapNhatMucGhepNoi();
-        _txtIp.ReadOnly = _txtPort.ReadOnly = suKien.Loai != LoaiTrangThai.ChuaKetNoi;
+        // Chỉ khoá địa chỉ khi đang dùng để kết nối/chia sẻ. Ở trạng thái Chưa kết nối,
+        // Kết nối thất bại hoặc Mất kết nối, người dùng phải sửa được IP/Port để chuyển sang Server khác.
+        _txtIp.ReadOnly = _txtPort.ReadOnly = suKien.Loai is LoaiTrangThai.DangKetNoi
+            or LoaiTrangThai.DangChoDuyet
+            or LoaiTrangThai.DaKetNoi
+            or LoaiTrangThai.LoiManHinh
+            or LoaiTrangThai.DangMoChiaSe
+            or LoaiTrangThai.DangGiamSatManHinh
+            or LoaiTrangThai.KetThucGiamSat;
         _btnHuyKetNoi.Enabled = true;
 
         switch (suKien.Loai)
