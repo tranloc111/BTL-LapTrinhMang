@@ -63,6 +63,12 @@ internal static class Program
             Chay("Review6: phiên hai máy trùng id không ghi đè", () => KiemThuReview6.PhienKhongGhiDe(kho));
             Chay("Review6: MaYeuCau chỉ cấp token cho máy sở hữu", () => KiemThuReview6.GhepNoiDungMaYeuCau(kho));
             Chay("Review6: keylog chưa duyệt không gửi", KiemThuReview6.KeylogChuaDuyetKhongGui);
+            Chay("Adaptive FPS: hạ khi CPU cao đủ lâu", KiemThuAdaptiveFps.HaKhiCpuCao);
+            Chay("Adaptive FPS: hạ khi RAM cao đủ lâu", KiemThuAdaptiveFps.HaKhiRamCao);
+            Chay("Adaptive FPS: hạ khi gửi khung chậm", KiemThuAdaptiveFps.HaKhiGuiCham);
+            Chay("Adaptive FPS: mẫu tốt xen ngang reset bộ đếm", KiemThuAdaptiveFps.KhongHaKhiXenKe);
+            Chay("Adaptive FPS: nâng lại 60 FPS khi tốt 15 giây", KiemThuAdaptiveFps.NangLaiKhiTotDuLau);
+            Chay("Adaptive FPS: DatLai đặt lại chế độ", KiemThuAdaptiveFps.DatLaiXoaBoDem);
         }
         finally
         {
