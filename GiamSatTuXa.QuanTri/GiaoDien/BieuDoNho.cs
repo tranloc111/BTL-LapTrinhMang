@@ -149,8 +149,9 @@ public sealed class BieuDoNho : Control
             {
                 g.DrawCurve(but, diem, 0.35F);
             }
-            else
+            else if (soDiem >= 2)
             {
+                // DrawLines cần ít nhất 2 điểm; với 1 điểm chỉ vẽ chấm ở phía dưới.
                 g.DrawLines(but, diem);
             }
         }
